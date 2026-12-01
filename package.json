@@ -22,7 +22,10 @@
     "db:migrate:acceso-responsables": "node scripts/migrar-acceso-responsables.js",
     "db:migrate:codigos-consultables": "node scripts/migrar-codigos-consultables.js",
     "db:migrate:fichas-curriculares": "node scripts/migrar-fichas-curriculares.js",
-    "db:migrate:identificador-rfc": "node scripts/migrar-identificador-rfc.js"
+    "db:migrate:identificador-rfc": "node scripts/migrar-identificador-rfc.js",
+    "db:migrate:datos-refuerzo": "node scripts/migrar-datos-refuerzo.js",
+    "db:migrate:municipios": "node scripts/migrar-municipios-edomex.js",
+    "db:migrate:documentos": "node scripts/migrar-documentos-inscripcion.js"
   },
   "dependencies": {
     "@fontsource/noto-sans": "^5.3.0",

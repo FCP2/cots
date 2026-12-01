@@ -1,0 +1,62 @@
+'use strict';
+process.env.DATABASE_URL||='postgresql://test:test@localhost/test';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs/promises');
+const os=require('node:os');
+const path=require('node:path');
+const {pool}=require('../config/database');
+const router=require('../routes/admin');
+const {auth,admin}=require('../middleware/auth');
+const handler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.get).route.stack[0].handle;
+function response(){const state={status:200,body:null,archivo:null,headers:null};return {state,res:{status(n){state.status=n;return this;},set(h,v){state.headers=typeof h==='string'?{[h]:v}:h;return this;},json(v){state.body=v;return this;},sendStatus(n){state.status=n;return this;},type(){return this;},sendFile(p){state.archivo=p;return this;}}};}
+
+test('ambas rutas de documentos permanecen detrás de autenticación administrativa',()=>{
+ assert.deepEqual(router.stack.filter(layer=>!layer.route).map(layer=>layer.handle),[auth,admin]);
+});
+
+test('la lista de adjuntos consulta solo una inscripción activa',async()=>{
+ const original=pool.query,calls=[];
+ pool.query=async(sql,params)=>{calls.push({sql,params});
+  return sql.includes('SELECT id FROM inscripciones')?{rows:[{id:42}]}:{rows:[{tipo:'ine_frente',bytes:120000,actualizado_en:'2026-12-01'}]};
+ };
+ try{
+  const out=response();let error;
+  await handler('/inscripciones/:id/documentos')({params:{id:'42'}},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.body.documentos[0].tipo,'ine_frente');
+  assert.equal(calls.length,2);assert.equal(calls.every(c=>c.params[0]==='42'),true);
+  assert.match(calls[1].sql,/FROM documentos_inscripcion/);
+  assert.equal(out.state.headers['Cache-Control'],'private, no-store');
+  calls.length=0;
+  const invalid=response();await handler('/inscripciones/:id/documentos')({params:{id:'../42'}},invalid.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(invalid.state.status,400);assert.equal(calls.length,0);
+  pool.query=async()=>({rows:[]});
+  const missing=response();await handler('/inscripciones/:id/documentos')({params:{id:'42'}},missing.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(missing.state.status,404);
+ }finally{pool.query=original;}
+});
+
+test('PDF administrativo valida tipo, ID y nombre de archivo antes de servirlo',async()=>{
+ const original=pool.query,oldDir=process.env.PHOTO_STORAGE_DIR;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-admin-documentos-'));
+ const archivo='123e4567-e89b-12d3-a456-426614174000.pdf';
+ await fs.mkdir(path.join(dir,'documentos'));
+ await fs.writeFile(path.join(dir,'documentos',archivo),'%PDF-1.4\n%%EOF');
+ process.env.PHOTO_STORAGE_DIR=dir;
+ pool.query=async(sql,params)=>({rows:[{archivo}]});
+ try{
+  const route=handler('/inscripciones/:id/documentos/:tipo'),out=response();let error;
+  await route({params:{id:'42',tipo:'ine_frente'}},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.archivo,path.join(dir,'documentos',archivo));
+  assert.equal(out.state.headers['Content-Disposition'],'inline; filename="documento.pdf"');
+  pool.query=async()=>{throw Error('No debería consultar SQL');};
+  const invalid=response();await route({params:{id:'42',tipo:'../../ine_frente'}},invalid.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(invalid.state.status,400);
+  const badId=response();await route({params:{id:'-1',tipo:'ine_frente'}},badId.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(badId.state.status,400);
+ }finally{
+  pool.query=original;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});

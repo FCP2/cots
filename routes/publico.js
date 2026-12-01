@@ -8,6 +8,9 @@ const router=express.Router();
 router.get('/distritos',async(req,res,next)=>{
  try{const {rows}=await pool.query('SELECT numero,cabecera FROM distritos_federales ORDER BY numero');res.json(rows);}catch(e){next(e);}
 });
+router.get('/municipios',async(req,res,next)=>{
+ try{const {rows}=await pool.query('SELECT id,nombre FROM municipios_edomex ORDER BY nombre');res.json(rows);}catch(e){next(e);}
+});
 router.get('/invitacion/:token',limit({max:60}),async(req,res,next)=>{
  try{
   if(!/^[a-f0-9]{64}$/.test(req.params.token))return res.status(404).json({error:'Invitación no disponible'});

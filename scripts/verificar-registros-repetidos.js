@@ -1,5 +1,6 @@
 'use strict';
 require('dotenv').config();
+process.env.DATA_ENCRYPTION_KEY||=Buffer.alloc(32,0x5a).toString('hex');
 const assert=require('node:assert/strict');
 const fs=require('node:fs/promises'),path=require('node:path');
 const {pool}=require('../config/database');
@@ -12,7 +13,7 @@ const guardar=router.stack.find(x=>x.route?.path==='/nuevo'&&x.route.methods.pos
  const original=pool.connect;let client;
  try{
   client=await pool.connect();
-  for(const table of ['invitaciones','inscripciones','fichas_curriculares','experiencias_laborales','auditoria','sesiones_confirmacion']){
+  for(const table of ['municipios_edomex','invitaciones','inscripciones','fichas_curriculares','experiencias_laborales','auditoria','sesiones_confirmacion','datos_refuerzo_inscripcion']){
    await client.query(`CREATE TEMP TABLE ${table} (LIKE public.${table} INCLUDING ALL)`);
    const {rows}=await client.query('SELECT relnamespace=pg_my_temp_schema() AS temporal FROM pg_class WHERE oid=$1::regclass',[table]);
    assert.equal(rows[0].temporal,true);
@@ -23,8 +24,9 @@ const guardar=router.stack.find(x=>x.route?.path==='/nuevo'&&x.route.methods.pos
    VALUES($1,$2,'Prueba temporal',1,'Prueba temporal',NULL,now()+interval '1 day') RETURNING id`,
    [hashToken('prueba temporal'),hashToken(codigo)]);
   const body={codigo_invitacion:codigo,
-   registro:{nombre:'Ana',apellido_paterno:'Pérez',apellido_materno:'López',curp:'SABK990101HMCBRR08',rfc:'GALA900101',homoclave:'0A1',edad:'34',telefono:'5512345678',correo_electronico:'prueba@example.com',distrito_numero:'1',seccion_electoral:'1234',referente_nombre:'Eva',referente_apellido_paterno:'Pérez',referente_apellido_materno:''},
-   ficha:{nivel_estudios:'licenciatura',estatus_estudios:'concluido',cursos:'Primera ficha',sin_experiencia_laboral:false,experiencias:[{puesto:'Analista',institucion:'Instituto',periodo_inicio:'2020-01',periodo_fin:null}]}};
+   registro:{nombre:'Ana',apellido_paterno:'Pérez',apellido_materno:'López',curp:'SABK990101HMCBRR08',rfc:'GALA900101',homoclave:'0A1',edad:'34',telefono:'5512345678',correo_electronico:'prueba@example.com',distrito_numero:'1',seccion_electoral:'1234',id_municipio:'106',referente_nombre:'Eva',referente_apellido_paterno:'Pérez',referente_apellido_materno:''},
+   ficha:{nivel_estudios:'licenciatura',estatus_estudios:'concluido',cursos:'Primera ficha',sin_experiencia_laboral:false,experiencias:[{puesto:'Analista',institucion:'Instituto',periodo_inicio:'2020-01',periodo_fin:null}]},
+   refuerzo:{numero_exterior:'12',banco:'Prueba',clabe_interbancaria:'012345678901234567',cuenta_bancaria:'1234567890',entidad_ine:'México',titular:'Ana Pérez López'}};
   const r=body.registro;
   const anterior=await client.query(`INSERT INTO inscripciones
    (invitacion_id,nombre,apellido_paterno,apellido_materno,curp,edad,telefono,correo_electronico,distrito_numero,seccion_electoral,referente_nombre,referente_apellido_paterno,referente_apellido_materno)
@@ -35,6 +37,8 @@ const guardar=router.stack.find(x=>x.route?.path==='/nuevo'&&x.route.methods.pos
   const migracion=await fs.readFile(path.join(__dirname,'../database/12_identificador_rfc.sql'),'utf8');
   await client.query(migracion);
   await client.query(migracion); // Verifica que sea seguro repetirla.
+  await client.query(await fs.readFile(path.join(__dirname,'../database/14_municipios_edomex.sql'),'utf8'));
+  await client.query("INSERT INTO municipios_edomex(id,clave,nombre,poligono) VALUES(106,'106','Toluca','MULTIPOLYGON EMPTY')");
   assert.deepEqual((await snapshot()).rows[0].datos,antes);
   pool.connect=async()=>({query:client.query.bind(client),release(){}});
   for(let intento=0;intento<2;intento++){
@@ -56,7 +60,9 @@ const guardar=router.stack.find(x=>x.route?.path==='/nuevo'&&x.route.methods.pos
   assert.deepEqual(rows.map(r=>r.cursos),['Primera ficha','Segunda ficha']);
   assert.deepEqual(rows.map(r=>r.experiencias),[1,1]);
   assert.deepEqual(rows.map(r=>[r.rfc,r.homoclave,r.version_captura]),[
-   ['GALA900101','0A1','ficha_rfc_v1'],['GALA900101','0A1','ficha_rfc_v1']]);
+   ['GALA900101','0A1','ficha_refuerzo_v1'],['GALA900101','0A1','ficha_refuerzo_v1']]);
+  const refuerzo=await client.query('SELECT count(*)::int AS total FROM datos_refuerzo_inscripcion');
+  assert.equal(refuerzo.rows[0].total,2);
   const legado=await client.query('SELECT rfc,homoclave,version_captura FROM inscripciones WHERE id=$1',[anterior.rows[0].id]);
   assert.deepEqual(legado.rows[0],{rfc:null,homoclave:null,version_captura:null});
   assert.deepEqual((await snapshot()).rows[0].datos,antes);

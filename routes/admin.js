@@ -14,6 +14,9 @@ const {claveConfigurada,cifrarCodigo,descifrarCodigo}=require('../utils/codigo-i
 const {limit}=require('../middleware/limiter');
 const router=express.Router();
 router.use(auth,admin);
+const TIPOS_DOCUMENTO=new Set(['ine_frente','ine_reverso','acta_nacimiento','comprobante_domicilio','estado_cuenta','constancia_fiscal','curp_actualizada']);
+const directorioFotos=()=>process.env.PHOTO_STORAGE_DIR&&path.isAbsolute(process.env.PHOTO_STORAGE_DIR)
+ ?process.env.PHOTO_STORAGE_DIR:process.env.NODE_ENV==='production'?null:path.join(__dirname,'../private/fotos');
 router.get('/resumen',async(req,res,next)=>{
  try{
   const [a,b,c]=await Promise.all([
@@ -186,7 +189,8 @@ router.get('/inscripciones',async(req,res,next)=>{
     s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,
     s.creado_en,s.invitacion_id,i.invitador_nombre,
     COALESCE(substring(s.curp,1,4)||'**********'||right(s.curp,4),'No proporcionada') AS curp_mascarada,
-    d.cabecera
+    d.cabecera,
+    (SELECT count(*)::int FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_count
     FROM inscripciones s JOIN invitaciones i ON i.id=s.invitacion_id
     JOIN distritos_federales d ON d.numero=s.distrito_numero
     WHERE ${where}
@@ -209,6 +213,32 @@ router.get('/inscripciones/:id/ficha',async(req,res,next)=>{
   res.set('Cache-Control','private, no-store').json({registro:rows[0],experiencias:experiencias.rows});
  }catch(e){next(e);}
 });
+router.get('/inscripciones/:id/documentos',async(req,res,next)=>{
+ if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Inscripción no válida'});
+ try{
+  const {rows:registro}=await pool.query('SELECT id FROM inscripciones WHERE id=$1 AND eliminado_en IS NULL',[req.params.id]);
+  if(!registro.length)return res.status(404).json({error:'Inscripción no encontrada'});
+  const {rows}=await pool.query('SELECT tipo,bytes,actualizado_en FROM documentos_inscripcion WHERE inscripcion_id=$1 ORDER BY tipo',[req.params.id]);
+  res.set('Cache-Control','private, no-store').json({documentos:rows});
+ }catch(e){next(e);}
+});
+router.get('/inscripciones/:id/documentos/:tipo',async(req,res,next)=>{
+ if(!/^\d+$/.test(req.params.id)||!TIPOS_DOCUMENTO.has(req.params.tipo))
+  return res.status(400).json({error:'Documento no válido'});
+ try{
+  const {rows}=await pool.query(`SELECT doc.archivo FROM documentos_inscripcion doc
+   JOIN inscripciones s ON s.id=doc.inscripcion_id AND s.eliminado_en IS NULL
+   WHERE doc.inscripcion_id=$1 AND doc.tipo=$2`,[req.params.id,req.params.tipo]);
+  const archivo=rows[0]?.archivo;
+  if(!archivo||!/^[0-9a-f-]{36}\.pdf$/.test(archivo))return res.sendStatus(404);
+  const base=directorioFotos();
+  if(!base)return res.sendStatus(503);
+  const destino=path.join(base,'documentos',archivo);
+  if(!(await fs.stat(destino).catch(()=>null))?.isFile())return res.sendStatus(404);
+  res.set({'Cache-Control':'private, no-store','Content-Disposition':'inline; filename="documento.pdf"'});
+  res.type('application/pdf').sendFile(destino);
+ }catch(e){next(e);}
+});
 router.get('/inscripciones/:id/foto',async(req,res,next)=>{
  if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Inscripción no válida'});
  try{
@@ -217,8 +247,7 @@ router.get('/inscripciones/:id/foto',async(req,res,next)=>{
    WHERE s.id=$1 AND s.eliminado_en IS NULL`,[req.params.id]);
   const name=rows[0]?.foto_archivo;
   if(!name||!/^[0-9a-f-]{36}\.(?:jpg|png|webp)$/.test(name))return res.sendStatus(404);
-  const dir=process.env.PHOTO_STORAGE_DIR&&path.isAbsolute(process.env.PHOTO_STORAGE_DIR)
-   ?process.env.PHOTO_STORAGE_DIR:process.env.NODE_ENV==='production'?null:path.join(__dirname,'../private/fotos');
+  const dir=directorioFotos();
   if(!dir||!(await fs.stat(dir).catch(()=>null))?.isDirectory())return res.sendStatus(503);
   res.set('Cache-Control','private, no-store');res.type(path.extname(name));res.sendFile(path.join(dir,name));
  }catch(e){next(e);}

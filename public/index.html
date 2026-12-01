@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261128-registros20">
+  <link rel="stylesheet" href="/css/styles.css?v=20261201-documentos">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -51,30 +51,30 @@
   <div id="exitoVista" class="card hidden text-center py-12" role="status"><img src="/assests/check.png" alt="" aria-hidden="true" class="mx-auto mb-3 h-24 w-24"><h2 class="text-2xl font-extrabold text-guinda">¡REGISTRO EXITOSO!</h2><p class="mt-3 text-lg">Tu información se ha registrado correctamente.</p></div>
  </section>
  <section id="confirmacionVista" class="confirm-shell hidden" aria-labelledby="confirmTitle">
-  <div class="confirm-hero"><h1 id="confirmTitle">Completa tu ficha</h1><p>Crea un registro nuevo con tu código de invitación y completa la ficha curricular.</p></div>
+  <div class="confirm-hero"><h1 id="confirmTitle">Completa tu registro</h1><p>Encuentra tu ficha curricular con tu código o crea un registro nuevo.</p></div>
   <div id="confirmMessage" class="confirm-message hidden" role="status" aria-live="polite"></div>
-  <div id="confirmSteps" class="confirm-steps" aria-label="Progreso"><span id="confirmStep1" class="active" aria-current="step">01 · Código</span><span id="confirmStep2">02 · Ficha</span></div>
+  <div id="confirmSteps" class="confirm-steps" aria-label="Progreso"><span id="confirmStep1" class="active" aria-current="step">01 · Código</span><span id="confirmStep2">02 · Identificación</span><span id="confirmStep3">03 · Registro y documentos</span></div>
   <section id="confirmSuccessPane" class="confirm-card confirm-success hidden" role="status" aria-live="polite" aria-labelledby="confirmSuccessTitle"><img src="/assests/check.png" width="96" height="96" alt="" aria-hidden="true"><h2 id="confirmSuccessTitle">Registro y ficha guardados correctamente.</h2><button id="confirmOtroRegistro" class="btn-primary" type="button">Registrar otra persona</button></section>
   <div id="confirmCodigoPane" class="confirm-card"><h2>Código de invitación</h2><p>Escribe el código de invitación que te compartieron.</p>
    <form id="confirmCodigoForm"><label for="confirmCodigo">Código de invitación</label><input id="confirmCodigo" name="codigo_invitacion" class="field" required maxlength="19" pattern="[A-Fa-f0-9]{4}(-[A-Fa-f0-9]{4}){3}" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"><button class="btn-primary" type="submit">Continuar</button></form>
   </div>
   <div id="confirmIdentidadPane" class="confirm-card hidden"><div class="confirm-heading"><div><span class="confirm-kicker">Tu invitación</span><h2 id="confirmResponsable"></h2><p id="confirmEquipo"></p></div><button id="confirmCambiarCodigo" class="btn-secondary" type="button">Cambiar código</button></div>
-   <p>Escribe tus datos como aparecen en tu inscripción para localizarla. Si tu registro histórico no tiene sección, utiliza el teléfono registrado.</p>
+     <p>Si ya llenaste una ficha curricular, escribe tu nombre completo y tu CURP o sección electoral como aparecen en ella.</p>
    <form id="confirmIdentidadForm" class="confirm-grid">
     <label>Nombre(s)<input name="nombre" class="field" required maxlength="100" autocomplete="given-name"></label>
     <label>Apellido paterno<input name="apellido_paterno" class="field" required maxlength="100" autocomplete="family-name"></label>
     <label>Apellido materno<input name="apellido_materno" class="field" maxlength="100"></label>
-    <label>Sección electoral<input name="seccion_electoral" class="field" inputmode="numeric" minlength="1" maxlength="4" pattern="[0-9]{1,4}" autocomplete="off"></label>
-    <label>Teléfono registrado (solo si no tienes sección)<input name="telefono" class="field" type="tel" inputmode="numeric" minlength="10" maxlength="10" pattern="[0-9]{10}" autocomplete="tel"></label>
+    <label>CURP<input name="curp" class="field uppercase" minlength="18" maxlength="18" pattern="[A-Za-z0-9]{18}" autocapitalize="characters" autocomplete="off"></label>
+    <label>Sección electoral<input name="seccion_electoral" class="field" inputmode="numeric" minlength="4" maxlength="4" pattern="[0-9]{4}" autocomplete="off"></label>
     <div class="confirm-full"><button class="btn-primary" type="submit">Encontrar mi registro</button></div>
    </form>
-   <div class="confirm-new-choice"><p>¿Aún no tienes una inscripción con este código?</p><button id="confirmNuevo" class="btn-secondary" type="button">Crear nuevo registro y ficha</button><p id="confirmNuevoNoDisponible" class="hidden">Este código solo permite completar fichas de registros existentes.</p></div>
+   <div class="confirm-new-choice"><p>¿No encuentras tu registro?</p><button id="confirmNuevo" class="btn-secondary" type="button">Registrarme desde cero</button><p id="confirmNuevoNoDisponible" class="hidden">Este código solo permite completar registros existentes; solicita uno vigente para registrarte desde cero.</p></div>
   </div>
   <div id="confirmFichaPane" class="hidden confirm-workspace">
-   <div id="confirmDatosCard" class="confirm-card"><div class="confirm-heading"><div><span class="confirm-kicker">Inscripción encontrada</span><h2>Confirma tus datos</h2></div><button id="confirmSalir" class="btn-secondary" type="button">Cerrar consulta</button></div><p>Estos datos provienen de tu inscripción original. Si necesitas corregirlos, contacta al administrador.</p><dl id="confirmDatos" class="confirm-data"></dl></div>
+   <div id="confirmDatosCard" class="confirm-card hidden"><div class="confirm-heading"><div><span class="confirm-kicker">Inscripción encontrada</span><h2>Confirma tus datos</h2></div><button id="confirmSalir" class="btn-secondary" type="button">Cerrar consulta</button></div><dl id="confirmDatos" class="confirm-data"></dl></div>
    <form id="confirmFichaForm" class="confirm-card">
-    <div class="confirm-heading"><div><span class="confirm-kicker">Ficha curricular</span><h2 id="confirmFichaHeading">Información complementaria</h2></div><button id="confirmVolverIdentidad" class="btn-secondary hidden" type="button">Cambiar código</button></div>
-    <fieldset id="confirmNuevoFields" class="hidden" disabled><legend>Datos del nuevo registro</legend><p>El código de invitación ya quedó validado en el paso 01.</p><div class="confirm-grid">
+    <div class="confirm-heading"><div><span class="confirm-kicker">Ficha curricular</span><h2 id="confirmFichaHeading">Completa tu registro</h2></div><button id="confirmVolverIdentidad" class="btn-secondary" type="button">Volver a identificación</button></div>
+    <fieldset id="confirmNuevoFields" class="hidden" disabled><legend>Datos del registro</legend><p>El código de invitación ya quedó validado en el paso 01.</p><div class="confirm-grid">
      <label>Nombre(s) *<input class="field" name="nombre" required maxlength="100" pattern="[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ.'’ ]*" title="Usa letras, espacios, apóstrofes y puntos" autocomplete="given-name"></label>
      <label>Apellido paterno *<input class="field" name="apellido_paterno" required maxlength="100" pattern="[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ'’ ]*" title="Usa letras, apóstrofes y espacios" autocomplete="family-name"></label>
      <label>Apellido materno<input class="field" name="apellido_materno" maxlength="100" pattern="[A-Za-zÁÉÍÓÚÜÑáéíóúüñ][A-Za-zÁÉÍÓÚÜÑáéíóúüñ'’ ]*" title="Usa letras, apóstrofes y espacios"></label>
@@ -90,10 +90,180 @@
      <label>Apellido paterno del referente *<input class="field" name="referente_apellido_paterno" maxlength="100" required></label>
      <label>Apellido materno del referente<input class="field" name="referente_apellido_materno" maxlength="100"></label>
     </div></fieldset>
+     <fieldset id="confirmRefuerzoFields" class="hidden" disabled><legend>Datos adicionales</legend><p>Completa los datos disponibles. Los campos con * son obligatorios en este nuevo registro.</p>
+      <h3 class="confirm-subheading">Datos personales e INE</h3><div class="confirm-grid">
+       <label>Fecha de nacimiento<input class="field" name="fecha_nacimiento" type="date" autocomplete="bday"></label>
+       <label>Sexo<select class="field" name="sexo"><option value="">Selecciona una opción</option><option>Mujer</option><option>Hombre</option><option>Otro</option><option>Prefiero no decir</option></select></label>
+       <label>Nacionalidad<input class="field" name="nacionalidad" maxlength="100" autocomplete="country-name"></label>
+       <label>Lugar de nacimiento<input class="field" name="lugar_nacimiento" maxlength="150"></label>
+       <label>Clave de elector<input class="field uppercase" name="clave_elector" maxlength="18" minlength="18" pattern="[A-Za-z0-9]{18}" autocapitalize="characters" autocorrect="off" spellcheck="false" autocomplete="off"></label>
+       <label>Año de registro INE<input class="field" name="anio_registro_ine" type="text" inputmode="numeric" maxlength="4" pattern="(19|20)[0-9]{2}"></label>
+       <label>Año de vencimiento INE<input class="field" name="anio_vencimiento_ine" type="text" inputmode="numeric" maxlength="4" pattern="(19|20)[0-9]{2}"></label>
+       <label>Entidad INE *<input class="field" name="entidad_ine" maxlength="120" required aria-describedby="confirmEntidadAyuda"><span id="confirmEntidadAyuda" class="confirm-muted">Entidad federativa que aparece en tu credencial.</span></label>
+      </div>
+      <h3 class="confirm-subheading">Domicilio y contacto</h3><div class="confirm-grid">
+       <label>Calle<input class="field" name="calle" maxlength="150" autocomplete="address-line1"></label>
+       <label>Número exterior *<input class="field" name="numero_exterior" maxlength="20" required></label>
+       <label>Número interior<input class="field" name="numero_interior" maxlength="20" autocomplete="address-line2"></label>
+       <label>Colonia<input class="field" name="colonia" maxlength="150" autocomplete="address-level3"></label>
+       <label>Código postal<input class="field" name="codigo_postal" inputmode="numeric" maxlength="5" pattern="[0-9]{5}" autocomplete="postal-code"></label>
+       <label for="confirmMunicipio">Municipio *<select id="confirmMunicipio" class="field" name="id_municipio" autocomplete="address-level2" required><option value="">Selecciona un municipio</option>
+       <option value="1">Acambay de Ruiz Casta&#241;eda</option>
+       <option value="2">Acolman</option>
+       <option value="3">Aculco</option>
+       <option value="4">Almoloya de Alquisiras</option>
+       <option value="5">Almoloya de Ju&#225;rez</option>
+       <option value="6">Almoloya del R&#237;o</option>
+       <option value="7">Amanalco</option>
+       <option value="8">Amatepec</option>
+       <option value="9">Amecameca</option>
+       <option value="10">Apaxco</option>
+       <option value="11">Atenco</option>
+       <option value="12">Atizapan</option>
+       <option value="13">Atizap&#225;n de Zaragoza</option>
+       <option value="14">Atlacomulco</option>
+       <option value="15">Atlautla</option>
+       <option value="16">Axapusco</option>
+       <option value="17">Ayapango</option>
+       <option value="18">Calimaya</option>
+       <option value="19">Capulhuac</option>
+       <option value="25">Chalco</option>
+       <option value="26">Chapa de Mota</option>
+       <option value="27">Chapultepec</option>
+       <option value="28">Chiautla</option>
+       <option value="29">Chicoloapan</option>
+       <option value="30">Chiconcuac</option>
+       <option value="31">Chimalhuac&#225;n</option>
+       <option value="20">Coacalco de Berrioz&#225;bal</option>
+       <option value="21">Coatepec Harinas</option>
+       <option value="22">Cocotitlan</option>
+       <option value="23">Coyotepec</option>
+       <option value="24">Cuautitl&#225;n</option>
+       <option value="121">Cuautitl&#225;n Izcalli</option>
+       <option value="32">Donato Guerra</option>
+       <option value="33">Ecatepec de Morelos</option>
+       <option value="34">Ecatzingo</option>
+       <option value="64">El Oro</option>
+       <option value="35">Huehuetoca</option>
+       <option value="36">Hueypoxtla</option>
+       <option value="37">Huixquilucan</option>
+       <option value="38">Isidro Fabela</option>
+       <option value="39">Ixtapaluca</option>
+       <option value="40">Ixtapan de la Sal</option>
+       <option value="41">Ixtapan del Oro</option>
+       <option value="42">Ixtlahuaca</option>
+       <option value="44">Jaltenco</option>
+       <option value="45">Jilotepec</option>
+       <option value="46">Jilotzingo</option>
+       <option value="47">Jiquipilco</option>
+       <option value="48">Jocotitl&#225;n</option>
+       <option value="49">Joquicingo</option>
+       <option value="50">Juchitepec</option>
+       <option value="70">La Paz</option>
+       <option value="51">Lerma</option>
+       <option value="123">Luvianos</option>
+       <option value="52">Malinalco</option>
+       <option value="53">Melchor Ocampo</option>
+       <option value="54">Metepec</option>
+       <option value="55">Mexicaltzingo</option>
+       <option value="56">Morelos</option>
+       <option value="57">Naucalpan de Ju&#225;rez</option>
+       <option value="59">Nextlalpan</option>
+       <option value="58">Nezahualc&#243;yotl</option>
+       <option value="60">Nicolas Romero</option>
+       <option value="61">Nopaltepec</option>
+       <option value="62">Ocoyoacac</option>
+       <option value="63">Ocuilan</option>
+       <option value="65">Otumba</option>
+       <option value="66">Otzoloapan</option>
+       <option value="67">Otzolotepec</option>
+       <option value="68">Ozumba</option>
+       <option value="69">Papalotla</option>
+       <option value="71">Polotitl&#225;n</option>
+       <option value="72">Ray&#243;n</option>
+       <option value="73">San Antonio la Isla</option>
+       <option value="74">San Felipe del Progreso</option>
+       <option value="124">San Jos&#233; del Rinc&#243;n</option>
+       <option value="75">San Mart&#237;n de las Pir&#225;mides</option>
+       <option value="76">San Mateo Atenco</option>
+       <option value="77">San Sim&#243;n de Guerrero</option>
+       <option value="78">Santo Tom&#225;s</option>
+       <option value="79">Soyaniquilpan de Ju&#225;rez</option>
+       <option value="80">Sultepec</option>
+       <option value="81">Tec&#225;mac</option>
+       <option value="82">Tejupilco</option>
+       <option value="83">Temamatla</option>
+       <option value="84">Temascalapa</option>
+       <option value="85">Temascalcingo</option>
+       <option value="86">Temascaltepec</option>
+       <option value="87">Temoaya</option>
+       <option value="88">Tenancingo</option>
+       <option value="89">Tenango del Aire</option>
+       <option value="90">Tenango del Valle</option>
+       <option value="91">Teoloyucan</option>
+       <option value="92">Teotihuac&#225;n</option>
+       <option value="93">Tepetlaoxtoc</option>
+       <option value="94">Tepetlixpa</option>
+       <option value="95">Tepotzotl&#225;n</option>
+       <option value="96">Tequixquiac</option>
+       <option value="97">Texcaltitl&#225;n</option>
+       <option value="98">Texcalyacac</option>
+       <option value="99">Texcoco</option>
+       <option value="100">Tezoyuca</option>
+       <option value="101">Tianguistenco</option>
+       <option value="102">Timilpan</option>
+       <option value="103">Tlalmanalco</option>
+       <option value="104">Tlalnepantla de Baz</option>
+       <option value="105">Tlatlaya</option>
+       <option value="106">Toluca</option>
+       <option value="125">Tonanitla</option>
+       <option value="107">Tonatico</option>
+       <option value="108">Tultepec</option>
+       <option value="109">Tultitl&#225;n</option>
+       <option value="110">Valle de Bravo</option>
+       <option value="122">Valle de Chalco Solidaridad</option>
+       <option value="111">Villa de Allende</option>
+       <option value="112">Villa del Carb&#243;n</option>
+       <option value="113">Villa Guerrero</option>
+       <option value="114">Villa Victoria</option>
+       <option value="43">Xalatlaco</option>
+       <option value="115">Xonacatl&#225;n</option>
+       <option value="116">Zacazonapan</option>
+       <option value="117">Zacualpan</option>
+       <option value="118">Zinacantepec</option>
+       <option value="119">Zumpahuac&#225;n</option>
+       <option value="120">Zumpango</option>
+      </select></label>
+       <label>Estado (domicilio)<input class="field" name="estado" maxlength="120" autocomplete="address-level1"></label>
+       <label>Teléfono fijo<input class="field" name="telefono_fijo" type="tel" inputmode="numeric" maxlength="10" pattern="[0-9]{10}"></label>
+      </div>
+      <h3 class="confirm-subheading">Redes sociales</h3><p>Opcional. Escribe tu usuario o enlace.</p><div class="confirm-grid">
+       <label>Facebook<input class="field" name="facebook" maxlength="200"></label>
+       <label>Instagram<input class="field" name="instagram" maxlength="200"></label>
+       <label>Twitter / X<input class="field" name="twitter" maxlength="200"></label>
+       <label>TikTok<input class="field" name="tiktok" maxlength="200"></label>
+      </div>
+      <h3 class="confirm-subheading">Datos bancarios</h3><p>Estos datos se guardan protegidos y no aparecen en la ficha curricular ni en su PDF. Si recuperaste un registro, vuelve a capturarlos para confirmar la información.</p><div class="confirm-grid">
+       <label>Banco *<input class="field" name="banco" maxlength="120" required autocomplete="off"></label>
+       <label>CLABE interbancaria *<input class="field" name="clabe_interbancaria" type="text" inputmode="numeric" minlength="18" maxlength="18" pattern="[0-9]{18}" required autocomplete="off" aria-describedby="confirmClabeAyuda"><span id="confirmClabeAyuda" class="confirm-muted">18 dígitos, sin espacios.</span></label>
+       <label>Cuenta bancaria *<input class="field" name="cuenta_bancaria" type="text" inputmode="numeric" minlength="6" maxlength="20" pattern="[0-9]{6,20}" required autocomplete="off"></label>
+       <label>Sucursal bancaria<input class="field" name="sucursal_bancaria" maxlength="120"></label>
+       <label class="confirm-full">Nombre completo del titular *<input class="field" name="titular" maxlength="200" required autocomplete="off"></label>
+      </div>
+     </fieldset>
     <fieldset><legend>Experiencia laboral</legend><div class="confirm-experience-intro"><p id="confirmExperienciaAyuda" class="confirm-muted">Completa por lo menos una experiencia laboral.</p><label class="confirm-checkbox" for="confirmSinExperiencia"><input id="confirmSinExperiencia" name="sin_experiencia_laboral" type="checkbox" aria-describedby="confirmExperienciaAyuda"><span>No tengo experiencia laboral</span></label></div><div id="confirmExperienciaFields"><div id="confirmExperiencias" class="confirm-experiences"></div><button id="confirmAgregarExperiencia" class="btn-secondary" type="button">Agregar otra experiencia</button></div></fieldset>
     <fieldset><legend>Formación académica</legend><div class="confirm-grid"><label>Nivel máximo de estudios<select id="confirmNivel" name="nivel_estudios" class="field" required><option value="">Selecciona un nivel</option><option>primaria</option><option>secundaria</option><option>preparatoria</option><option>bachillerato</option><option>licenciatura</option><option>maestría</option><option>doctorado</option><option value="otro">Otro</option></select></label><label id="confirmOtroNivelLabel" class="hidden">Especifica el nivel<input id="confirmOtroNivel" name="otro_nivel" class="field" maxlength="100"></label><label>Estatus<select name="estatus_estudios" class="field" required><option value="">Selecciona un estatus</option><option value="inconcluso">Inconcluso</option><option value="concluido">Concluido</option><option value="titulado">Titulado</option></select></label></div></fieldset>
     <fieldset><legend>Cursos, talleres o diplomados</legend><label for="confirmCursos" class="confirm-muted">Describe los cursos que deseas agregar</label><textarea id="confirmCursos" name="cursos" class="field" rows="4" maxlength="5000"></textarea></fieldset>
     <fieldset><legend>Fotografía personal *</legend><label for="confirmFoto" class="confirm-photo-label">Sube una fotografía personal reciente, de frente y con el rostro claramente visible.</label><p id="confirmFotoAyuda" class="confirm-photo-help">La fotografía es obligatoria para completar tu ficha. Formatos permitidos: JPG, PNG o WebP. Tamaño máximo: 2 MB.</p><input id="confirmFoto" name="foto" class="field" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="confirmFotoAyuda" required><div id="confirmFotoBox" class="confirm-photo hidden"><img id="confirmFotoPreview" width="144" height="176" alt="Vista previa de tu fotografía personal"></div></fieldset>
+    <fieldset><legend>Documentos de respaldo</legend><p id="confirmPdfAyuda" class="confirm-muted">Puedes adjuntar cada documento en PDF de hasta 10 MB. Se guardan de forma privada y no aparecen en la vista previa de la ficha.</p><div class="confirm-grid">
+     <label>INE parte frontal al 200%<input class="field" name="ine_frente" data-documento="ine_frente" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="ine_frente" class="confirm-muted"></span></label>
+     <label>INE parte trasera al 200%<input class="field" name="ine_reverso" data-documento="ine_reverso" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="ine_reverso" class="confirm-muted"></span></label>
+     <label>Acta de nacimiento legible<input class="field" name="acta_nacimiento" data-documento="acta_nacimiento" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="acta_nacimiento" class="confirm-muted"></span></label>
+     <label>Comprobante de domicilio (igual al de la INE)<input class="field" name="comprobante_domicilio" data-documento="comprobante_domicilio" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="comprobante_domicilio" class="confirm-muted"></span></label>
+     <label>Carátula del estado de cuenta con CLABE<input class="field" name="estado_cuenta" data-documento="estado_cuenta" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="estado_cuenta" class="confirm-muted"></span></label>
+     <label>Constancia de situación fiscal actualizada<input class="field" name="constancia_fiscal" data-documento="constancia_fiscal" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="constancia_fiscal" class="confirm-muted"></span></label>
+     <label>CURP actualizada<input class="field" name="curp_actualizada" data-documento="curp_actualizada" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="curp_actualizada" class="confirm-muted"></span></label>
+    </div></fieldset>
     <div class="confirm-actions"><button id="confirmRevisar" class="btn-secondary" type="button" aria-controls="confirmPreviewPane" aria-expanded="false">Vista previa</button><button id="confirmGuardar" class="btn-primary" type="submit">Guardar mi ficha</button></div>
    </form>
    <section id="confirmPreviewPane" class="confirm-preview-pane hidden" aria-labelledby="confirmPreviewTitle">
@@ -181,10 +351,14 @@
   <div class="admin-ficha-toolbar"><div><span class="confirm-kicker">Vista previa administrativa</span><h2 id="adminFichaTitulo">Ficha curricular</h2><p id="adminFichaEstado"></p></div><div class="admin-ficha-actions"><button id="adminFichaImprimir" class="btn-primary" type="button">Exportar PDF / Imprimir</button><form method="dialog"><button class="btn-secondary" type="submit">Cerrar</button></form></div></div>
   <div id="adminFichaContenido"></div>
  </dialog>
+ <dialog id="adminDocumentosDialog" class="admin-documentos-dialog" aria-labelledby="adminDocumentosTitulo">
+  <div class="admin-documentos-header"><div><span class="confirm-kicker">Documentos privados</span><h1 id="adminDocumentosTitulo">Archivos adjuntos</h1><p id="adminDocumentosPersona"></p></div><form method="dialog"><button class="btn-secondary" type="submit" autofocus>Cerrar</button></form></div>
+  <ul id="adminDocumentosLista" class="admin-documentos-lista"></ul>
+ </dialog>
 </main>
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261128-fotos-reporte"></script>
-<script defer src="/js/confirmacion.js?v=20261127-rfc2"></script>
+<script defer src="/js/app.js?v=20261201-adjuntos-admin"></script>
+<script defer src="/js/confirmacion.js?v=20261201-sw-fix"></script>
 </body></html>

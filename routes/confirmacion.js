@@ -8,26 +8,51 @@ const {pool}=require('../config/database');
 const {limit}=require('../middleware/limiter');
 const {token,hashToken,keyName}=require('../utils');
 const {registroCurricularSchema,VERSION_CAPTURA}=require('../validation/captura-curricular');
+const {refuerzoSchema}=require('../validation/refuerzo-inscripcion');
+const {cifrarDatosBancarios}=require('../utils/datos-bancarios');
 const router=express.Router();
 const COOKIE='cots_confirm';
-const COOKIE_OPTIONS={httpOnly:true,secure:process.env.COOKIE_SECURE==='true',sameSite:'strict',path:'/api/confirmacion'};
+const COOKIE_OPTIONS={httpOnly:true,secure:process.env.NODE_ENV==='production'||(process.env.COOKIE_SECURE==='true'&&/^https:\/\//.test(process.env.APP_URL||'')),sameSite:'strict',path:'/api/confirmacion'};
 const CODIGO=z.string().trim().regex(/^[0-9A-F]{4}(?:-[0-9A-F]{4}){3}$/i).transform(s=>s.toUpperCase());
 const TEXT=z.string().trim().min(1).max(100);
-const IDENTIFICAR=z.object({codigo_invitacion:CODIGO,nombre:TEXT,apellido_paterno:TEXT,apellido_materno:z.string().trim().max(100).default(''),seccion_electoral:z.string().trim().regex(/^(?:\d{1,4})?$/).default(''),telefono:z.string().trim().regex(/^(?:\d{10})?$/).default('')}).strict().refine(v=>Boolean(v.seccion_electoral||v.telefono));
+const IDENTIFICAR=z.object({codigo_invitacion:CODIGO,nombre:TEXT,apellido_paterno:TEXT,apellido_materno:z.string().trim().max(100).default(''),curp:z.string().trim().toUpperCase().regex(/^(?:|[A-Z0-9]{18})$/).default(''),seccion_electoral:z.string().trim().regex(/^(?:\d{4})?$/).default('')}).strict().refine(v=>Boolean(v.curp||v.seccion_electoral));
 const MES=z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/);
 const EXPERIENCIA=z.object({puesto:z.string().trim().min(1).max(150),institucion:z.string().trim().min(1).max(150),periodo_inicio:MES,periodo_fin:MES.nullable()}).strict().refine(v=>!v.periodo_fin||v.periodo_fin>=v.periodo_inicio);
 const FICHA=z.object({nivel_estudios:z.enum(['primaria','secundaria','preparatoria','bachillerato','licenciatura','maestría','doctorado','otro']),otro_nivel:z.string().trim().max(100).default(''),estatus_estudios:z.enum(['inconcluso','concluido','titulado']),cursos:z.string().trim().max(5000).default(''),sin_experiencia_laboral:z.boolean().default(false),experiencias:z.array(EXPERIENCIA).max(5)}).strict()
  .refine(v=>v.nivel_estudios!=='otro'||v.otro_nivel.length>0)
  .refine(v=>v.sin_experiencia_laboral?v.experiencias.length===0:v.experiencias.length>0);
-const NUEVO=z.object({codigo_invitacion:CODIGO,registro:registroCurricularSchema,ficha:FICHA}).strict();
+const NUEVO=z.object({codigo_invitacion:CODIGO,registro:registroCurricularSchema,ficha:FICHA,refuerzo:refuerzoSchema}).strict();
+const COMPLETAR=NUEVO.omit({codigo_invitacion:true});
 const FALLA='No se pudo identificar un registro único con esos datos. Consulta al administrador si necesitas apoyo.';
 const CODIGO_INVALIDO='Código de invitación no disponible.';
 const fileDir=()=>process.env.PHOTO_STORAGE_DIR&&path.isAbsolute(process.env.PHOTO_STORAGE_DIR)?process.env.PHOTO_STORAGE_DIR:process.env.NODE_ENV==='production'?null:path.join(__dirname,'../private/fotos');
+const DOCUMENTOS=new Set(['ine_frente','ine_reverso','acta_nacimiento','comprobante_domicilio','estado_cuenta','constancia_fiscal','curp_actualizada']);
 function tipoImagen(buffer){
  if(buffer.length>=3&&buffer.subarray(0,3).equals(Buffer.from([0xff,0xd8,0xff])))return {mime:'image/jpeg',ext:'jpg'};
  if(buffer.length>=8&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return {mime:'image/png',ext:'png'};
  if(buffer.length>=12&&buffer.toString('ascii',0,4)==='RIFF'&&buffer.toString('ascii',8,12)==='WEBP')return {mime:'image/webp',ext:'webp'};
  return null;
+}
+async function guardarRefuerzo(c,id,a,datosBancarios){
+ await c.query(`INSERT INTO datos_refuerzo_inscripcion
+  (inscripcion_id,fecha_nacimiento,sexo,nacionalidad,calle,numero_exterior,numero_interior,colonia,codigo_postal,
+   municipio,estado,clave_elector,anio_registro_ine,anio_vencimiento_ine,lugar_nacimiento,telefono_fijo,
+   facebook,instagram,twitter,tiktok,entidad_ine,datos_bancarios_cifrados)
+  VALUES($1,NULLIF($2,'')::date,NULLIF($3,''),NULLIF($4,''),NULLIF($5,''),$6,NULLIF($7,''),NULLIF($8,''),NULLIF($9,''),
+   NULLIF($10,''),NULLIF($11,''),NULLIF($12,''),NULLIF($13,'')::smallint,NULLIF($14,'')::smallint,NULLIF($15,''),NULLIF($16,''),
+   NULLIF($17,''),NULLIF($18,''),NULLIF($19,''),NULLIF($20,''),$21,$22)
+  ON CONFLICT(inscripcion_id) DO UPDATE SET
+   fecha_nacimiento=EXCLUDED.fecha_nacimiento,sexo=EXCLUDED.sexo,nacionalidad=EXCLUDED.nacionalidad,
+   calle=EXCLUDED.calle,numero_exterior=EXCLUDED.numero_exterior,numero_interior=EXCLUDED.numero_interior,
+   colonia=EXCLUDED.colonia,codigo_postal=EXCLUDED.codigo_postal,municipio=EXCLUDED.municipio,estado=EXCLUDED.estado,
+   clave_elector=EXCLUDED.clave_elector,anio_registro_ine=EXCLUDED.anio_registro_ine,
+   anio_vencimiento_ine=EXCLUDED.anio_vencimiento_ine,lugar_nacimiento=EXCLUDED.lugar_nacimiento,
+   telefono_fijo=EXCLUDED.telefono_fijo,facebook=EXCLUDED.facebook,instagram=EXCLUDED.instagram,
+   twitter=EXCLUDED.twitter,tiktok=EXCLUDED.tiktok,entidad_ine=EXCLUDED.entidad_ine,
+   datos_bancarios_cifrados=EXCLUDED.datos_bancarios_cifrados`,
+  [id,a.fecha_nacimiento,a.sexo,a.nacionalidad,a.calle,a.numero_exterior,a.numero_interior,a.colonia,a.codigo_postal,
+   a.municipio,a.estado,a.clave_elector,a.anio_registro_ine,a.anio_vencimiento_ine,a.lugar_nacimiento,a.telefono_fijo,
+   a.facebook,a.instagram,a.twitter,a.tiktok,a.entidad_ine,datosBancarios]);
 }
 async function invitacion(codigo){
  const {rows}=await pool.query(`SELECT id,invitador_nombre,destinatario_nombre,estado,vence_en,max_usos,usos FROM invitaciones
@@ -42,7 +67,7 @@ async function autenticar(req,res,next){
   const raw=req.cookies[COOKIE];
   if(!raw||!/^[a-f0-9]{64}$/.test(raw))return res.status(401).json({error:'Identifícate de nuevo para continuar.'});
   const {rows}=await pool.query(`SELECT s.inscripcion_id FROM sesiones_confirmacion s
-   JOIN inscripciones r ON r.id=s.inscripcion_id AND r.eliminado_en IS NULL
+   JOIN inscripciones r ON r.id=s.inscripcion_id AND r.eliminado_en IS NULL AND r.version_captura IS NOT NULL
    JOIN invitaciones i ON i.id=r.invitacion_id AND i.eliminado_en IS NULL AND i.estado<>'revocada'
    WHERE s.token_hash=$1 AND s.revocada_en IS NULL AND s.vence_en>now()`,[hashToken(raw)]);
   if(!rows.length)return res.status(401).json({error:'La sesión terminó. Identifícate nuevamente.'});
@@ -67,7 +92,10 @@ router.post('/nuevo',limit({max:10,windowMs:900000}),async(req,res,next)=>{
   try{if(!(await fs.stat(dir)).isDirectory())throw Error();}
   catch{return res.status(503).json({error:'El disco de fotografías aún no está disponible.'});}
  }
- const p=parsed.data,r=p.registro,f=p.ficha;
+ const p=parsed.data,r=p.registro,f=p.ficha,a=p.refuerzo;
+ let datosBancarios;
+ try{datosBancarios=cifrarDatosBancarios(a);}
+ catch(e){return res.status(503).json({error:'El almacenamiento protegido de datos bancarios aún no está configurado.'});}
  let c;
  try{
   c=await pool.connect();
@@ -82,12 +110,13 @@ router.post('/nuevo',limit({max:10,windowMs:900000}),async(req,res,next)=>{
   }
   // Cada envío confirmado crea una inscripción independiente, incluso con datos repetidos.
   const added=await c.query(`INSERT INTO inscripciones
-   (invitacion_id,nombre,apellido_paterno,apellido_materno,curp,edad,telefono,correo_electronico,distrito_numero,seccion_electoral,
+   (invitacion_id,nombre,apellido_paterno,apellido_materno,curp,edad,telefono,correo_electronico,distrito_numero,seccion_electoral,id_municipio,
     referente_nombre,referente_apellido_paterno,referente_apellido_materno,rfc,homoclave,version_captura)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING id`,
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17) RETURNING id`,
    [inv.id,r.nombre,r.apellido_paterno,r.apellido_materno,r.curp,r.edad,r.telefono,r.correo_electronico,r.distrito_numero,
-    r.seccion_electoral,r.referente_nombre,r.referente_apellido_paterno,r.referente_apellido_materno,r.rfc,r.homoclave,VERSION_CAPTURA]);
+    r.seccion_electoral,r.id_municipio,r.referente_nombre,r.referente_apellido_paterno,r.referente_apellido_materno,r.rfc,r.homoclave,VERSION_CAPTURA]);
   const id=added.rows[0].id,nivel=f.nivel_estudios==='otro'?f.otro_nivel:f.nivel_estudios;
+  await guardarRefuerzo(c,id,a,datosBancarios);
   await c.query(`INSERT INTO fichas_curriculares(inscripcion_id,nivel_estudios,estatus_estudios,cursos,sin_experiencia_laboral)
    VALUES($1,$2,$3,$4,$5)`,[id,nivel,f.estatus_estudios,f.cursos,f.sin_experiencia_laboral]);
   for(const [index,ex] of f.experiencias.entries()){
@@ -110,17 +139,20 @@ router.post('/nuevo',limit({max:10,windowMs:900000}),async(req,res,next)=>{
 router.post('/identificar',limit({max:8,windowMs:900000}),async(req,res,next)=>{
  try{
   const p=IDENTIFICAR.safeParse(req.body);
-  if(!p.success)return res.status(400).json({error:'Revisa nombre y apellidos; escribe sección electoral o teléfono histórico.'});
+  if(!p.success)return res.status(400).json({error:'Escribe nombre completo y CURP o sección electoral de cuatro dígitos.'});
   const inv=await invitacion(p.data.codigo_invitacion);
   if(!inv)return res.status(403).json({error:CODIGO_INVALIDO});
   // El código acota la búsqueda. Nunca se elige automáticamente entre dos coincidencias.
-  const {rows}=await pool.query(`SELECT id,nombre,apellido_paterno,apellido_materno,seccion_electoral
+  const {rows}=await pool.query(`SELECT id,nombre,apellido_paterno,apellido_materno,seccion_electoral,curp
    FROM inscripciones WHERE invitacion_id=$1 AND eliminado_en IS NULL
-    AND (seccion_electoral=$2 OR (seccion_electoral IS NULL AND telefono=$3))`,
-   [inv.id,p.data.seccion_electoral,p.data.telefono]);
+    AND version_captura IS NOT NULL
+    AND (($2 <> '' AND curp=$2) OR ($3 <> '' AND seccion_electoral=$3))`,
+   [inv.id,p.data.curp,p.data.seccion_electoral]);
   const match=rows.filter(r=>keyName(r.nombre)===keyName(p.data.nombre)
    &&keyName(r.apellido_paterno)===keyName(p.data.apellido_paterno)
-   &&keyName(r.apellido_materno)===keyName(p.data.apellido_materno));
+   &&keyName(r.apellido_materno)===keyName(p.data.apellido_materno)
+   &&(!p.data.curp||r.curp===p.data.curp)
+   &&(!p.data.seccion_electoral||r.seccion_electoral===p.data.seccion_electoral));
   if(match.length!==1)return res.status(409).json({error:FALLA});
   const raw=token();
   await pool.query(`INSERT INTO sesiones_confirmacion(token_hash,inscripcion_id,vence_en)
@@ -131,13 +163,19 @@ router.post('/identificar',limit({max:8,windowMs:900000}),async(req,res,next)=>{
 });
 router.get('/ficha',autenticar,async(req,res,next)=>{
  try{
-  const {rows}=await pool.query(`SELECT r.nombre,r.apellido_paterno,r.apellido_materno,
-   r.distrito_numero,d.cabecera,r.seccion_electoral,
+  const {rows}=await pool.query(`SELECT r.nombre,r.apellido_paterno,r.apellido_materno,r.curp,r.rfc,r.homoclave,
+   r.edad,r.telefono,r.correo_electronico,r.distrito_numero,r.id_municipio,d.cabecera,r.seccion_electoral,
+   r.referente_nombre,r.referente_apellido_paterno,r.referente_apellido_materno,r.version_captura,
+   a.fecha_nacimiento,a.sexo,a.nacionalidad,a.calle,a.numero_exterior,a.numero_interior,a.colonia,a.codigo_postal,
+   a.estado,a.clave_elector,a.anio_registro_ine,a.anio_vencimiento_ine,a.lugar_nacimiento,a.telefono_fijo,
+   a.facebook,a.instagram,a.twitter,a.tiktok,a.entidad_ine,
+   (a.datos_bancarios_cifrados IS NOT NULL) AS tiene_datos_bancarios,
    f.nivel_estudios,f.estatus_estudios,f.cursos,COALESCE(f.sin_experiencia_laboral,false) AS sin_experiencia_laboral,
    (f.foto_archivo IS NOT NULL) AS tiene_foto
    FROM inscripciones r JOIN invitaciones i ON i.id=r.invitacion_id
    JOIN distritos_federales d ON d.numero=r.distrito_numero
    LEFT JOIN fichas_curriculares f ON f.inscripcion_id=r.id
+   LEFT JOIN datos_refuerzo_inscripcion a ON a.inscripcion_id=r.id
    WHERE r.id=$1 AND r.eliminado_en IS NULL`,[req.inscripcionId]);
   if(!rows.length)return res.sendStatus(404);
   const experiencias=await pool.query(`SELECT puesto,institucion,periodo_inicio,periodo_fin
@@ -163,6 +201,41 @@ router.put('/ficha',autenticar,async(req,res,next)=>{
   }
   await c.query('COMMIT');
   res.set('Cache-Control','no-store').json({ok:true});
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});next(e);}finally{c.release();}
+});
+router.put('/completar',autenticar,async(req,res,next)=>{
+ const parsed=COMPLETAR.safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:'Revisa los datos del registro, ficha y datos adicionales.'});
+ const {registro:r,refuerzo:a,ficha:f}=parsed.data;
+ let datosBancarios;
+ try{datosBancarios=cifrarDatosBancarios(a);}
+ catch{return res.status(503).json({error:'El almacenamiento protegido de datos bancarios aún no está configurado.'});}
+ const c=await pool.connect();
+ try{
+  await c.query('BEGIN');
+  const found=await c.query('SELECT id FROM inscripciones WHERE id=$1 AND version_captura IS NOT NULL AND eliminado_en IS NULL FOR UPDATE',[req.inscripcionId]);
+  if(!found.rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'El registro ya no está disponible.'});}
+  await c.query(`UPDATE inscripciones SET nombre=$2,apellido_paterno=$3,apellido_materno=$4,curp=$5,edad=$6,
+   telefono=$7,correo_electronico=$8,distrito_numero=$9,seccion_electoral=$10,id_municipio=$11,
+   referente_nombre=$12,referente_apellido_paterno=$13,referente_apellido_materno=$14,rfc=$15,homoclave=$16,
+   version_captura=$17 WHERE id=$1`,
+   [req.inscripcionId,r.nombre,r.apellido_paterno,r.apellido_materno,r.curp,r.edad,r.telefono,r.correo_electronico,
+    r.distrito_numero,r.seccion_electoral,r.id_municipio,r.referente_nombre,r.referente_apellido_paterno,
+    r.referente_apellido_materno,r.rfc,r.homoclave,VERSION_CAPTURA]);
+  await guardarRefuerzo(c,req.inscripcionId,a,datosBancarios);
+  const nivel=f.nivel_estudios==='otro'?f.otro_nivel:f.nivel_estudios;
+  await c.query(`INSERT INTO fichas_curriculares(inscripcion_id,nivel_estudios,estatus_estudios,cursos,sin_experiencia_laboral)
+   VALUES($1,$2,$3,$4,$5) ON CONFLICT(inscripcion_id) DO UPDATE SET nivel_estudios=EXCLUDED.nivel_estudios,
+   estatus_estudios=EXCLUDED.estatus_estudios,cursos=EXCLUDED.cursos,
+   sin_experiencia_laboral=EXCLUDED.sin_experiencia_laboral,actualizado_en=now()`,
+   [req.inscripcionId,nivel,f.estatus_estudios,f.cursos,f.sin_experiencia_laboral]);
+  await c.query('DELETE FROM experiencias_laborales WHERE inscripcion_id=$1',[req.inscripcionId]);
+  for(const [index,ex] of f.experiencias.entries())await c.query(`INSERT INTO experiencias_laborales
+   (inscripcion_id,orden,puesto,institucion,periodo_inicio,periodo_fin) VALUES($1,$2,$3,$4,$5,$6)`,
+   [req.inscripcionId,index+1,ex.puesto,ex.institucion,ex.periodo_inicio,ex.periodo_fin]);
+  await c.query(`INSERT INTO auditoria(usuario_id,accion,entidad,entidad_id,detalle)
+   VALUES(NULL,'INSCRIPCION_COMPLETADA','inscripciones',$1,'{}'::jsonb)`,[req.inscripcionId]);
+  await c.query('COMMIT');res.set('Cache-Control','no-store').json({ok:true});
  }catch(e){await c.query('ROLLBACK').catch(()=>{});next(e);}finally{c.release();}
 });
 router.put('/foto',autenticar,express.raw({type:['image/jpeg','image/png','image/webp'],limit:'2mb'}),async(req,res,next)=>{
@@ -203,6 +276,41 @@ router.get('/foto',autenticar,async(req,res,next)=>{
   if(!name||!/^[0-9a-f-]{36}\.(?:jpg|png|webp)$/.test(name))return res.sendStatus(404);
   res.set('Cache-Control','private, no-store');res.type(path.extname(name));res.sendFile(path.join(dir,name));
  }catch(e){next(e);}
+});
+router.get('/documentos',autenticar,async(req,res,next)=>{
+ try{
+  const {rows}=await pool.query('SELECT tipo FROM documentos_inscripcion WHERE inscripcion_id=$1 ORDER BY tipo',[req.inscripcionId]);
+  res.set('Cache-Control','private, no-store').json({tipos:rows.map(r=>r.tipo)});
+ }catch(e){next(e);}
+});
+router.put('/documentos/:tipo',autenticar,express.raw({type:'application/pdf',limit:'10mb'}),async(req,res,next)=>{
+ const tipo=req.params.tipo,base=fileDir(),data=req.body;
+ if(!DOCUMENTOS.has(tipo))return res.status(400).json({error:'Tipo de documento no disponible.'});
+ if(!base)return res.status(503).json({error:'El almacenamiento privado de documentos no está configurado.'});
+ if(process.env.NODE_ENV==='production'){
+  try{if(!(await fs.stat(base)).isDirectory())throw Error();}
+  catch{return res.status(503).json({error:'El disco persistente no está disponible.'});}
+ }
+ if(!Buffer.isBuffer(data)||data.length<100||data.length>10*1024*1024||
+  !data.subarray(0,5).equals(Buffer.from('%PDF-'))||!data.subarray(-1024).includes(Buffer.from('%%EOF'))||
+  req.get('content-type')?.split(';')[0]!=='application/pdf')
+  return res.status(400).json({error:'Selecciona un PDF válido de hasta 10 MB.'});
+ const dir=path.join(base,'documentos'),archivo=`${crypto.randomUUID()}.pdf`;
+ let c,anterior;
+ try{
+  await fs.mkdir(dir,{recursive:true});
+  await fs.writeFile(path.join(dir,archivo),data,{flag:'wx',mode:0o600});
+  c=await pool.connect();await c.query('BEGIN');
+  const old=await c.query('SELECT archivo FROM documentos_inscripcion WHERE inscripcion_id=$1 AND tipo=$2 FOR UPDATE',[req.inscripcionId,tipo]);
+  anterior=old.rows[0]?.archivo;
+  await c.query(`INSERT INTO documentos_inscripcion(inscripcion_id,tipo,archivo,bytes) VALUES($1,$2,$3,$4)
+   ON CONFLICT(inscripcion_id,tipo) DO UPDATE SET archivo=EXCLUDED.archivo,bytes=EXCLUDED.bytes,actualizado_en=now()`,
+   [req.inscripcionId,tipo,archivo,data.length]);
+  await c.query('COMMIT');
+  if(anterior&&/^[0-9a-f-]{36}\.pdf$/.test(anterior))await fs.unlink(path.join(dir,anterior)).catch(()=>{});
+  res.set('Cache-Control','private, no-store').json({ok:true,tipo});
+ }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});await fs.unlink(path.join(dir,archivo)).catch(()=>{});next(e);}
+ finally{c?.release();}
 });
 router.post('/salir',autenticar,async(req,res,next)=>{
  try{

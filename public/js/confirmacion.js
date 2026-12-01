@@ -1,10 +1,22 @@
 'use strict';
 if(new URLSearchParams(location.search).get('confirmar')==='registro'){
+ (async()=>{
+  // Una versión anterior dejó /sw.js registrado y este intercepta /identificar,
+  // descartando Set-Cookie. Retirarlo antes de iniciar evita abrir una sesión incompleta.
+  if('serviceWorker' in navigator){
+   try{
+    const controller=navigator.serviceWorker.controller;
+    if(controller&&new URL(controller.scriptURL).pathname==='/sw.js'){
+     const registration=await navigator.serviceWorker.getRegistration();
+     if(registration&&await registration.unregister()){location.reload();return;}
+    }
+   }catch{}
+  }
  const el=id=>document.getElementById(id);
- let codigo='',registro=null,experiencias=[],fotoUrl=null,busy=false,modo='existente',permiteNuevo=false,nuevoIniciado=false,distritos=[];
- const panes=['confirmCodigoPane','confirmFichaPane'];
+ let codigo='',registro=null,experiencias=[],fotoUrl=null,busy=false,modo='existente',permiteNuevo=false,nuevoIniciado=false,distritos=[],municipios=[];
+ const panes=['confirmCodigoPane','confirmIdentidadPane','confirmFichaPane'];
  function message(value,error=false){const box=el('confirmMessage');box.textContent=value;box.classList.toggle('hidden',!value);box.classList.toggle('is-error',error);if(value)box.scrollIntoView({block:'nearest'});}
- function step(n){panes.forEach((id,i)=>el(id).classList.toggle('hidden',i!==n));el('confirmIdentidadPane').classList.add('hidden');[1,2].forEach(v=>{const item=el(`confirmStep${v}`),active=v===n+1;item.classList.toggle('active',active);if(active)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');});el('confirmSteps').classList.remove('hidden');el('confirmSuccessPane').classList.add('hidden');el('confirmPreviewPane').classList.add('hidden');el('confirmRevisar').setAttribute('aria-expanded','false');message('');}
+ function step(n){panes.forEach((id,i)=>el(id).classList.toggle('hidden',i!==n));[1,2,3].forEach(v=>{const item=el(`confirmStep${v}`),active=v===n+1;item.classList.toggle('active',active);if(active)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');});el('confirmSteps').classList.remove('hidden');el('confirmSuccessPane').classList.add('hidden');el('confirmPreviewPane').classList.add('hidden');el('confirmRevisar').setAttribute('aria-expanded','false');message('');}
  async function request(url,opts={}){const res=await fetch(url,{credentials:'same-origin',cache:'no-store',...opts});const data=await res.json().catch(()=>({}));if(!res.ok){const error=Error(data.error||'No se pudo completar la solicitud.');error.status=res.status;throw error;}return data;}
  async function json(url,body,method='POST'){return request(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
  function loading(button,on,label='Procesando...'){
@@ -35,30 +47,43 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
   return {nivel_estudios:fd.get('nivel_estudios'),otro_nivel:fd.get('otro_nivel')||'',estatus_estudios:fd.get('estatus_estudios'),cursos:fd.get('cursos')||'',sin_experiencia_laboral:sinExperiencia,experiencias:sinExperiencia?[]:experiencias.map(x=>({puesto:x.puesto.trim(),institucion:x.institucion.trim(),periodo_inicio:x.periodo_inicio,periodo_fin:x.periodo_fin||null}))};
  }
  function nuevoRegistro(){const f=el('confirmFichaForm'),fd=new FormData(f),data={};
-  for(const key of ['nombre','apellido_paterno','apellido_materno','curp','edad','telefono','correo_electronico','distrito_numero','seccion_electoral','referente_nombre','referente_apellido_paterno','referente_apellido_materno'])data[key]=String(fd.get(key)||'').trim();
+  for(const key of ['nombre','apellido_paterno','apellido_materno','curp','edad','telefono','correo_electronico','distrito_numero','seccion_electoral','id_municipio','referente_nombre','referente_apellido_paterno','referente_apellido_materno'])data[key]=String(fd.get(key)||'').trim();
   const rfc=String(fd.get('rfc')||'').trim().toUpperCase().replace('-','');
   data.rfc=rfc.slice(0,10);data.homoclave=rfc.slice(10);
   data.curp=data.curp.toUpperCase();return data;
  }
- function actualizarRegistroNuevo(){if(modo!=='nuevo')return;const r=nuevoRegistro(),d=distritos.find(x=>String(x.numero)===r.distrito_numero);
-  registro={...r,cabecera:d?.cabecera||'',tiene_foto:false};
+ function refuerzoNuevo(){const fd=new FormData(el('confirmFichaForm')),data={};
+  for(const key of ['fecha_nacimiento','sexo','nacionalidad','calle','numero_exterior','numero_interior','colonia','codigo_postal','estado','clave_elector','anio_registro_ine','anio_vencimiento_ine','lugar_nacimiento','telefono_fijo','facebook','instagram','twitter','tiktok','banco','clabe_interbancaria','cuenta_bancaria','sucursal_bancaria','entidad_ine','titular'])
+   data[key]=String(fd.get(key)||'').trim();
+  data.clave_elector=data.clave_elector.toUpperCase();return data;
+ }
+ function actualizarRegistroNuevo(){if(modo!=='nuevo'&&modo!=='existente')return;const r=nuevoRegistro(),d=distritos.find(x=>String(x.numero)===r.distrito_numero);
+  registro={...registro,...r,cabecera:d?.cabecera||'',tiene_foto:Boolean(registro?.tiene_foto)};
   el('confirmNuevoDistritoTexto').textContent=d?`${d.numero} · ${d.cabecera}`:'';
  }
  function configurarModo(nuevo){modo=nuevo?'nuevo':'existente';const fields=el('confirmNuevoFields');
-  fields.disabled=!nuevo;fields.classList.toggle('hidden',!nuevo);
-  el('confirmDatosCard').classList.toggle('hidden',nuevo);
-  el('confirmVolverIdentidad').classList.toggle('hidden',!nuevo);
-  el('confirmFichaHeading').textContent=nuevo?'Nuevo registro y ficha curricular':'Información complementaria';
-  el('confirmStep2').textContent='02 · Ficha';
+  fields.disabled=false;fields.classList.remove('hidden');
+  const refuerzo=el('confirmRefuerzoFields');refuerzo.disabled=false;refuerzo.classList.remove('hidden');
+  el('confirmDatosCard').classList.add('hidden');
+  el('confirmFichaHeading').textContent=nuevo?'Nuevo registro y ficha curricular':'Completa tu registro encontrado';
   el('confirmFoto').required=nuevo||!registro?.tiene_foto;
-  el('confirmGuardar').textContent=nuevo?'Registrar y guardar ficha':'Guardar mi ficha';
+  el('confirmGuardar').textContent=nuevo?'Registrar y guardar ficha':'Completar y guardar registro';
  }
- async function cargarDistritos(){if(distritos.length)return;distritos=await request('/api/public/distritos');
+ async function cargarDistritos(){if(distritos.length===40&&municipios.length===125&&el('confirmMunicipio').options.length===126)return;
+  [distritos,municipios]=await Promise.all([request('/api/public/distritos'),request('/api/public/municipios')]);
+  if(!Array.isArray(distritos)||distritos.length!==40||!Array.isArray(municipios)||municipios.length!==125)
+   throw Error('No se pudo cargar el catálogo completo de municipios. Vuelve a intentar antes de continuar.');
   const select=el('confirmNuevoDistrito');select.replaceChildren(new Option('Selecciona un distrito',''));
   distritos.forEach(d=>select.add(new Option(`${d.numero} · ${d.cabecera}`,d.numero)));
+  const municipioSelect=el('confirmMunicipio');municipioSelect.replaceChildren(new Option('Selecciona un municipio',''));
+  municipios.forEach(m=>municipioSelect.add(new Option(m.nombre,m.id)));
+  if(municipioSelect.options.length!==126)throw Error('No se pudo mostrar el listado de municipios. Intenta de nuevo.');
  }
- function validForm(){const f=el('confirmFichaForm');if(!f.reportValidity())return false;
-  if(modo==='nuevo'){
+ function validForm(){const f=el('confirmFichaForm'),desde=f.elements.anio_registro_ine,hasta=f.elements.anio_vencimiento_ine;
+  hasta.setCustomValidity(desde.value&&hasta.value&&Number(hasta.value)<Number(desde.value)?'El año de vencimiento debe ser igual o posterior al año de registro.':'');
+  f.querySelectorAll('[data-documento]').forEach(input=>{const file=input.files[0];input.setCustomValidity(file&&(!/\.pdf$/i.test(file.name)||file.size>10*1024*1024||file.size<100)?'Selecciona un PDF válido de hasta 10 MB.':'');});
+  if(!f.reportValidity())return false;
+  if(modo==='nuevo'||modo==='existente'){
    const r=nuevoRegistro();
    if(r.curp&&!/^[A-Z][AEIOUX][A-Z]{2}\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])[HM][A-Z]{5}[A-Z0-9]\d$/.test(r.curp)){
     message('La CURP debe tener 18 caracteres y un formato válido, o dejarse vacía.',true);f.elements.curp.focus();return false;
@@ -76,7 +101,7 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
  }
  function previewCell(row,value){const cell=document.createElement('td');cell.textContent=value==null?'':String(value);row.append(cell);}
  function monthYear(value){return value?`${value.slice(5,7)}/${value.slice(0,4)}`:'';}
- function renderPreview(){if(modo==='nuevo')actualizarRegistroNuevo();const p=dataFromForm();
+ function renderPreview(){actualizarRegistroNuevo();const p=dataFromForm();
   const nombre=el('confirmPreviewNombre');nombre.replaceChildren();
   [registro.nombre,registro.apellido_paterno,registro.apellido_materno].forEach(value=>previewCell(nombre,value));
   const body=el('confirmPreviewExperiencias');body.replaceChildren();
@@ -94,17 +119,28 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
   photo.src=source.hasAttribute('src')?source.src:'/assests/ficha-foto-placeholder.png';
   photo.alt=source.hasAttribute('src')?'Fotografía de la ficha':'Espacio para fotografía';
  }
- function updateVisiblePreview(){if(modo==='nuevo')actualizarRegistroNuevo();if(registro&&!el('confirmPreviewPane').classList.contains('hidden'))renderPreview();}
+ function updateVisiblePreview(){actualizarRegistroNuevo();if(registro&&!el('confirmPreviewPane').classList.contains('hidden'))renderPreview();}
  function preview(){renderPreview();
   el('confirmPreviewPane').classList.remove('hidden');el('confirmRevisar').setAttribute('aria-expanded','true');el('confirmPreviewPane').scrollIntoView({block:'start',behavior:'smooth'});
  }
- async function loadFicha({preservarFoto=false}={}){const data=await request('/api/confirmacion/ficha');if(modo==='nuevo'&&!preservarFoto)el('confirmFoto').value='';nuevoIniciado=false;registro=data.registro;configurarModo(false);experiencias=data.experiencias.map(x=>({...x}));if(!experiencias.length)experiencias=[experienciaVacia()];displayData(el('confirmDatos'));
+ async function loadFicha({preservarFoto=false}={}){const data=await request('/api/confirmacion/ficha');await cargarDistritos();
+  if(!preservarFoto)el('confirmFoto').value='';nuevoIniciado=false;registro=data.registro;
+  if(!preservarFoto)el('confirmFichaForm').reset();configurarModo(false);experiencias=data.experiencias.map(x=>({...x}));if(!experiencias.length)experiencias=[experienciaVacia()];displayData(el('confirmDatos'));
+  const form=el('confirmFichaForm');
+  for(const key of ['nombre','apellido_paterno','apellido_materno','curp','edad','telefono','correo_electronico','distrito_numero','seccion_electoral','id_municipio','referente_nombre','referente_apellido_paterno','referente_apellido_materno','fecha_nacimiento','sexo','nacionalidad','calle','numero_exterior','numero_interior','colonia','codigo_postal','estado','clave_elector','anio_registro_ine','anio_vencimiento_ine','lugar_nacimiento','telefono_fijo','facebook','instagram','twitter','tiktok','entidad_ine']){
+   const control=form.elements[key];if(control)control.value=key==='fecha_nacimiento'&&registro[key]?new Date(registro[key]).toISOString().slice(0,10):String(registro[key]??'');
+  }
+  form.elements.rfc.value=registro.rfc?`${registro.rfc}${registro.homoclave?`-${registro.homoclave}`:''}`:'';
+  el('confirmNuevoDistrito').dispatchEvent(new Event('change'));
   const niveles=['primaria','secundaria','preparatoria','bachillerato','licenciatura','maestría','doctorado'];
   el('confirmNivel').value=niveles.includes(registro.nivel_estudios)?registro.nivel_estudios:registro.nivel_estudios?'otro':'';
   el('confirmOtroNivel').value=el('confirmNivel').value==='otro'?registro.nivel_estudios:'';
   el('confirmFichaForm').elements.estatus_estudios.value=registro.estatus_estudios||'';
   el('confirmCursos').value=registro.cursos||'';el('confirmSinExperiencia').checked=Boolean(registro.sin_experiencia_laboral);el('confirmNivel').dispatchEvent(new Event('change'));
-  renderExperiences();actualizarEstadoExperiencia();showPhoto();step(1);
+  renderExperiences();actualizarEstadoExperiencia();showPhoto();
+  const docs=await request('/api/confirmacion/documentos');
+  document.querySelectorAll('[data-documento-status]').forEach(node=>{node.textContent=docs.tipos.includes(node.dataset.documentoStatus)?'Archivo ya cargado':'';});
+  step(2);
  }
  function limpiarRegistroNuevo(){
   el('confirmCodigoForm').reset();el('confirmIdentidadForm').reset();el('confirmFichaForm').reset();
@@ -138,13 +174,12 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
   busy=true;const button=e.target.querySelector('button[type=submit]');loading(button,true);
   let codigoValidado=false;
   try{const codigoIngresado=el('confirmCodigo').value.trim().toUpperCase();const inv=await json('/api/confirmacion/codigo',{codigo_invitacion:codigoIngresado});
-   if(!inv.permite_nuevo){await avisoCodigo('Este código no está vigente para crear un registro nuevo. Revisa el código o solicita uno activo a tu responsable.','Código no disponible');return;}
    codigoValidado=true;
-   const conservarDatos=nuevoIniciado&&codigo===codigoIngresado;codigo=codigoIngresado;permiteNuevo=true;
+   codigo=codigoIngresado;permiteNuevo=Boolean(inv.permite_nuevo);
    el('confirmResponsable').textContent=inv.responsable;el('confirmEquipo').textContent=inv.equipo;
-   await cargarDistritos();configurarModo(true);
-   if(!conservarDatos){el('confirmFichaForm').reset();el('confirmNivel').dispatchEvent(new Event('change'));experiencias=[experienciaVacia()];renderExperiences();actualizarEstadoExperiencia();nuevoIniciado=true;}
-   actualizarRegistroNuevo();showPhoto();step(1);}
+   el('confirmNuevo').classList.toggle('hidden',!permiteNuevo);
+   el('confirmNuevoNoDisponible').classList.toggle('hidden',permiteNuevo);
+   await cargarDistritos();step(1);el('confirmIdentidadForm').elements.nombre.focus();}
   catch(err){
    if(!codigoValidado&&(err.status===400||err.status===403))await avisoCodigo('No pudimos validar este código. Revisa que sea exactamente el que te compartieron y que no falte ningún carácter. Si es correcto, consulta con tu responsable si sigue activo.');
    else message(err.message,true);
@@ -152,23 +187,25 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
  });
  el('confirmCambiarCodigo').addEventListener('click',()=>{codigo='';nuevoIniciado=false;permiteNuevo=false;step(0);});
  el('confirmIdentidadForm').addEventListener('submit',async e=>{e.preventDefault();if(busy||!e.target.reportValidity())return;
-  const identidad=Object.fromEntries(new FormData(e.target));if(!identidad.seccion_electoral&&!identidad.telefono){message('Escribe tu sección electoral o, si tu registro no tiene sección, tu teléfono registrado.',true);return;}
+  const identidad=Object.fromEntries(new FormData(e.target));identidad.curp=identidad.curp.trim().toUpperCase();
+  if(!identidad.seccion_electoral&&!identidad.curp){message('Escribe tu CURP o tu sección electoral para localizar el registro.',true);e.target.elements.curp.focus();return;}
   busy=true;const button=e.target.querySelector('button[type=submit]');loading(button,true);
   try{await json('/api/confirmacion/identificar',{codigo_invitacion:codigo,...identidad});await loadFicha();}
-  catch(err){message(err.message,true);}finally{busy=false;loading(button,false);}
+  catch(err){message(err.status===409?'No encontramos un registro único con esos datos. Revísalos o utiliza «Registrarme desde cero» si tu código está vigente.':err.message,true);}finally{busy=false;loading(button,false);}
  });
  el('confirmNuevo').addEventListener('click',async()=>{if(busy||!permiteNuevo)return;busy=true;loading(el('confirmNuevo'),true,'Preparando...');
-  try{await cargarDistritos();configurarModo(true);
+  try{await cargarDistritos();registro=null;configurarModo(true);
    if(!nuevoIniciado){el('confirmFichaForm').reset();el('confirmNivel').dispatchEvent(new Event('change'));experiencias=[experienciaVacia()];renderExperiences();actualizarEstadoExperiencia();nuevoIniciado=true;}
-   actualizarRegistroNuevo();showPhoto();step(1);
+   actualizarRegistroNuevo();showPhoto();step(2);
   }catch(err){message(err.message,true);}finally{busy=false;loading(el('confirmNuevo'),false);}
  });
- el('confirmVolverIdentidad').addEventListener('click',()=>{if(!busy){step(0);el('confirmCodigo').focus();}});
+ el('confirmVolverIdentidad').addEventListener('click',()=>{if(!busy){if(codigo){step(1);el('confirmIdentidadForm').elements.nombre.focus();}else{step(0);el('confirmCodigo').focus();}}});
  el('confirmNivel').addEventListener('change',()=>{const other=el('confirmNivel').value==='otro';el('confirmOtroNivelLabel').classList.toggle('hidden',!other);el('confirmOtroNivel').required=other;});
  function actualizarEstadoExperiencia(){const sinExperiencia=el('confirmSinExperiencia').checked,fields=el('confirmExperienciaFields');fields.classList.toggle('is-disabled',sinExperiencia);fields.setAttribute('aria-disabled',String(sinExperiencia));fields.querySelectorAll('input,button').forEach(control=>{control.disabled=sinExperiencia;});if(!sinExperiencia)el('confirmAgregarExperiencia').disabled=experiencias.length>=5;updateVisiblePreview();}
  el('confirmSinExperiencia').addEventListener('change',actualizarEstadoExperiencia);
  el('confirmAgregarExperiencia').addEventListener('click',()=>{if(el('confirmSinExperiencia').checked||experiencias.length>=5)return;experiencias.push(experienciaVacia());renderExperiences();actualizarEstadoExperiencia();});
  el('confirmFoto').addEventListener('change',()=>{const file=el('confirmFoto').files[0];if(file&&(file.size>2*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))){el('confirmFoto').value='';message('Selecciona una foto JPG, PNG o WebP de hasta 2 MB.',true);}showPhoto();updateVisiblePreview();});
+ el('confirmFichaForm').querySelectorAll('[data-documento]').forEach(input=>input.addEventListener('change',()=>input.setCustomValidity('')));
  el('confirmRevisar').addEventListener('click',preview);
  el('confirmCerrarPreview').addEventListener('click',()=>{el('confirmPreviewPane').classList.add('hidden');el('confirmRevisar').setAttribute('aria-expanded','false');el('confirmRevisar').focus();});
  el('confirmOtroRegistro').addEventListener('click',()=>{step(0);el('confirmCodigo').focus();});
@@ -180,26 +217,37 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
  }
  el('confirmFichaForm').elements.edad.addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,2);});
  el('confirmFichaForm').elements.seccion_electoral.addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,4);});
+ for(const [name,max] of [['codigo_postal',5],['telefono_fijo',10],['anio_registro_ine',4],['anio_vencimiento_ine',4],['clabe_interbancaria',18],['cuenta_bancaria',20]]){
+  el('confirmFichaForm').elements[name].addEventListener('input',e=>{e.target.value=e.target.value.replace(/\D/g,'').slice(0,max);e.target.setCustomValidity('');});
+ }
+ el('confirmFichaForm').elements.anio_registro_ine.addEventListener('input',()=>el('confirmFichaForm').elements.anio_vencimiento_ine.setCustomValidity(''));
+ el('confirmFichaForm').elements.clave_elector.addEventListener('input',e=>{e.target.value=e.target.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,18);});
  el('confirmFichaForm').addEventListener('input',updateVisiblePreview);
  el('confirmFichaForm').addEventListener('change',updateVisiblePreview);
  el('confirmFichaForm').addEventListener('submit',async e=>{e.preventDefault();if(busy||!validForm())return;
   const file=el('confirmFoto').files[0];if(!registro.tiene_foto&&!file){message('Selecciona una fotografía para completar tu ficha.',true);el('confirmFoto').focus();return;}
   busy=true;const button=el('confirmGuardar');loading(button,true,'Guardando...');
-  let creado=false,guardadoNuevo=false;
+  let guardado=false,completo=false;
   try{
    if(modo==='nuevo'){
-    await json('/api/confirmacion/nuevo',{codigo_invitacion:codigo,registro:nuevoRegistro(),ficha:dataFromForm()});creado=true;
-   }else await json('/api/confirmacion/ficha',dataFromForm(),'PUT');
+    await json('/api/confirmacion/nuevo',{codigo_invitacion:codigo,registro:nuevoRegistro(),ficha:dataFromForm(),refuerzo:refuerzoNuevo()});
+   }else await json('/api/confirmacion/completar',{registro:nuevoRegistro(),ficha:dataFromForm(),refuerzo:refuerzoNuevo()},'PUT');
+   guardado=true;
    if(file)await request('/api/confirmacion/foto',{method:'PUT',headers:{'Content-Type':file.type},body:file});
-   if(creado){await json('/api/confirmacion/salir',{}).catch(()=>{});guardadoNuevo=true;}
-   else{el('confirmFoto').value='';await loadFicha();message('Ficha guardada correctamente. Puedes revisarla o actualizarla desde aquí.');}
+   for(const input of el('confirmFichaForm').querySelectorAll('[data-documento]')){
+    const pdf=input.files[0];if(!pdf)continue;
+    await request(`/api/confirmacion/documentos/${input.dataset.documento}`,{method:'PUT',headers:{'Content-Type':'application/pdf'},body:pdf});
+    el('confirmFichaForm').querySelector(`[data-documento-status="${input.dataset.documento}"]`).textContent='Archivo guardado';
+   }
+   await json('/api/confirmacion/salir',{}).catch(()=>{});completo=true;
   }catch(err){
-   if(creado){await loadFicha({preservarFoto:true}).catch(()=>{});message(`El registro y la ficha se guardaron, pero la fotografía sigue pendiente: ${err.message} Intenta guardarla de nuevo.`,true);}
+   if(guardado){if(modo==='nuevo')await loadFicha({preservarFoto:true}).catch(()=>{});message(`Los datos se guardaron, pero falta completar la carga de algún archivo: ${err.message} Intenta guardar de nuevo.`,true);}
    else message(err.message,true);
   }
   finally{busy=false;loading(button,false);}
-  if(guardadoNuevo){limpiarRegistroNuevo();mostrarRegistroGuardado();}
+  if(completo){el('confirmSuccessTitle').textContent='Registro y ficha guardados correctamente.';limpiarRegistroNuevo();mostrarRegistroGuardado();}
  });
  el('confirmSalir').addEventListener('click',async()=>{if(busy)return;try{await json('/api/confirmacion/salir',{});}catch{}registro=null;codigo='';nuevoIniciado=false;el('confirmCodigoForm').reset();el('confirmIdentidadForm').reset();step(0);});
- request('/api/confirmacion/ficha').then(()=>loadFicha()).catch(()=>step(0));
+ loadFicha().catch(()=>step(0));
+ })();
 }

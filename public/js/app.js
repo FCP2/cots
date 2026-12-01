@@ -4,7 +4,7 @@ const tokenInvitacion=new URLSearchParams(location.search).get('invite');
 const esConfirmacion=new URLSearchParams(location.search).get('confirmar')==='registro';
 const esUrlPublicaFija=tokenInvitacion==='registro';
 let pendiente=null,enviando=false,revisando=false,entrando=false,entrandoResponsable=false,generandoInvitacion=false;
-let sesionActiva=null,saliendo=false,cargandoResponsable=false,fichaAdminCargando=false,paginaResponsable=1,totalPaginasResponsable=1;
+let sesionActiva=null,saliendo=false,cargandoResponsable=false,fichaAdminCargando=false,documentosAdminCargando=false,paginaResponsable=1,totalPaginasResponsable=1;
 let inscripciones=[],ordenInscritos={col:'creado_en',dir:'desc'},filtroInscritos={id:null,etiqueta:''};
 let paginaInscritos=1,totalPaginasInscritos=1,totalInscritos=0,solicitudInscritos=0;
 let responsables=[];
@@ -537,6 +537,42 @@ $('adminFichaImprimir').addEventListener('click',()=>{
  window.addEventListener('focus',restaurarTitulo,{once:true});
  try{window.print();}catch(e){restaurarTitulo();aviso('No fue posible abrir la impresión.',true);}
 });
+const nombresDocumentos={ine_frente:'INE · parte frontal al 200%',ine_reverso:'INE · parte trasera al 200%',acta_nacimiento:'Acta de nacimiento',comprobante_domicilio:'Comprobante de domicilio',estado_cuenta:'Carátula del estado de cuenta',constancia_fiscal:'Constancia de situación fiscal',curp_actualizada:'CURP actualizada'};
+async function verDocumentosAdmin(x,button){
+ if(documentosAdminCargando)return;
+ documentosAdminCargando=true;button.disabled=true;button.setAttribute('aria-busy','true');
+ const spinner=document.createElement('span');spinner.className='loader';spinner.setAttribute('aria-hidden','true');button.append(spinner);
+ try{
+  const {documentos}=await api(`/api/admin/inscripciones/${x.id}/documentos`);
+  const lista=$('adminDocumentosLista');lista.replaceChildren();
+  for(const doc of documentos){
+   const etiqueta=nombresDocumentos[doc.tipo];if(!etiqueta)continue;
+   const item=document.createElement('li');item.className='admin-documento-item';
+   const datos=document.createElement('div');const titulo=document.createElement('strong');titulo.textContent=etiqueta;
+   const detalle=document.createElement('small');detalle.textContent=`PDF · ${(doc.bytes/1024/1024).toLocaleString('es-MX',{maximumFractionDigits:1})} MB`;
+   datos.append(titulo,detalle);
+   const abrir=document.createElement('a');abrir.href=`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`;
+   abrir.target='_blank';abrir.rel='noopener';abrir.className='admin-documento-abrir';abrir.textContent='Abrir PDF';
+   abrir.setAttribute('aria-label',`Abrir PDF de ${etiqueta} de ${nombre(x)}`);
+   item.append(datos,abrir);lista.append(item);
+  }
+  if(!lista.children.length){const item=document.createElement('li');item.textContent='Este registro ya no tiene documentos adjuntos.';lista.append(item);}
+  $('adminDocumentosPersona').textContent=nombre(x);
+  $('adminDocumentosDialog').showModal();
+ }catch(e){aviso(e.message,true);}
+ finally{spinner.remove();button.disabled=false;button.removeAttribute('aria-busy');documentosAdminCargando=false;}
+}
+function botonAdjuntos(x){
+ const button=document.createElement('button');button.type='button';button.className='registro-adjuntos';
+ button.setAttribute('aria-label',`Ver ${x.documentos_count} archivos adjuntos de ${nombre(x)}`);
+ const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
+ icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');
+ icon.setAttribute('stroke-width','1.8');icon.setAttribute('stroke-linecap','round');icon.setAttribute('stroke-linejoin','round');icon.setAttribute('aria-hidden','true');
+ const path=document.createElementNS('http://www.w3.org/2000/svg','path');
+ path.setAttribute('d','m21.4 11.6-8.6 8.6a6 6 0 0 1-8.5-8.5l8.6-8.6a4 4 0 0 1 5.7 5.7l-8.6 8.6a2 2 0 0 1-2.8-2.8l8-8');
+ icon.append(path);const count=document.createElement('span');count.textContent=String(x.documentos_count);
+ button.append(icon,count);button.addEventListener('click',()=>verDocumentosAdmin(x,button));return button;
+}
 function renderInscritos(){
  const {col,dir}=ordenInscritos;
  const body=$('tablaInscritos');body.replaceChildren();
@@ -547,7 +583,9 @@ function renderInscritos(){
    ver.setAttribute('aria-label',`Ver ficha curricular de ${nombre(x)}`);
    const eliminar=botonAccion('Eliminar','delete',()=>eliminarInscripcion(x).catch(e=>aviso(e.message,true)));
    eliminar.setAttribute('aria-label',`Eliminar inscripción de ${nombre(x)}`);
-   const grupo=document.createElement('div');grupo.className='registro-acciones';grupo.append(ver,eliminar);acciones.append(grupo);body.append(tr);}
+   const grupo=document.createElement('div');grupo.className='registro-acciones';grupo.append(ver);
+   if(Number(x.documentos_count)>0)grupo.append(botonAdjuntos(x));
+   grupo.append(eliminar);acciones.append(grupo);body.append(tr);}
  if(!inscripciones.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.className='p-4 text-center text-slate-500';td.textContent='No hay inscripciones para mostrar.';tr.append(td);body.append(tr);}
  document.querySelectorAll('#contenedorInscritos th[data-col]').forEach(th=>{
   const active=th.dataset.col===col;

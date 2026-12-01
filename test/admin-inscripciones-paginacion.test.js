@@ -18,12 +18,13 @@ test('inscripciones entrega páginas de 20, ordena en SQL y conserva el filtro',
  const original=pool.query,calls=[];
  pool.query=async(sql,params)=>{
   calls.push({sql,params});
-  return sql.includes('count(*)')?{rows:[{total:45}]}:{rows:[{id:21}]};
+  return sql.startsWith('SELECT count(*)::int AS total')?{rows:[{total:45}]}:{rows:[{id:21,documentos_count:2}]};
  };
  try{
   const {body,code}=await consultar({invitacion_id:'9',pagina:'2',orden:'nombre',direccion:'asc'});
   assert.equal(code,200);
-  assert.deepEqual(body,{registros:[{id:21}],total:45,pagina:2,paginas:3});
+  assert.deepEqual(body,{registros:[{id:21,documentos_count:2}],total:45,pagina:2,paginas:3});
+  assert.match(calls[1].sql,/FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id/);
   assert.deepEqual(calls[0].params,['9']);
   assert.deepEqual(calls[1].params,['9',20]);
   assert.match(calls[1].sql,/ORDER BY concat_ws\(' ',s.nombre,s.apellido_paterno,s.apellido_materno\) ASC NULLS LAST,s.id DESC/);
@@ -33,7 +34,7 @@ test('inscripciones entrega páginas de 20, ordena en SQL y conserva el filtro',
 
 test('inscripciones limita la página solicitada y rechaza orden no permitido',async()=>{
  const original=pool.query;
- pool.query=async sql=>sql.includes('count(*)')?{rows:[{total:21}]}:{rows:[]};
+ pool.query=async sql=>sql.startsWith('SELECT count(*)::int AS total')?{rows:[{total:21}]}:{rows:[]};
  try{
   const {body}=await consultar({pagina:'999'});
   assert.equal(body.pagina,2);
