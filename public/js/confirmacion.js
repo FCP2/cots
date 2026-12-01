@@ -61,10 +61,25 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
   registro={...registro,...r,cabecera:d?.cabecera||'',tiene_foto:Boolean(registro?.tiene_foto)};
   el('confirmNuevoDistritoTexto').textContent=d?`${d.numero} · ${d.cabecera}`:'';
  }
+ const bankNames=['banco','clabe_interbancaria','cuenta_bancaria','titular'];
+ function actualizarObligacionBanco(){
+  const form=el('confirmFichaForm');
+  const guardados=modo==='existente'&&Boolean(registro?.tiene_datos_bancarios);
+  const cambiando=guardados&&[...bankNames,'sucursal_bancaria'].some(name=>form.elements[name].value.trim());
+  const obligatorio=!guardados||cambiando;
+  bankNames.forEach(name=>{form.elements[name].required=obligatorio;});
+  form.querySelectorAll('[data-bank-required]').forEach(node=>node.classList.toggle('hidden',!obligatorio));
+  return {guardados,cambiando};
+ }
  function configurarModo(nuevo){modo=nuevo?'nuevo':'existente';const fields=el('confirmNuevoFields');
   fields.disabled=false;fields.classList.remove('hidden');
   const refuerzo=el('confirmRefuerzoFields');refuerzo.disabled=false;refuerzo.classList.remove('hidden');
   el('confirmDatosCard').classList.add('hidden');
+  el('confirmBancoEstado').classList.toggle('hidden',nuevo||!registro?.tiene_datos_bancarios);
+  el('confirmBancoAyuda').textContent=!nuevo&&registro?.tiene_datos_bancarios
+   ?'Tus datos bancarios ya están guardados. Déjalos vacíos para conservarlos; si deseas cambiarlos, completa banco, CLABE, cuenta y titular.'
+   :'Estos datos se guardan protegidos y no aparecen en la ficha curricular ni en su PDF.';
+  actualizarObligacionBanco();
   el('confirmFichaHeading').textContent=nuevo?'Nuevo registro y ficha curricular':'Completa tu registro encontrado';
   el('confirmFoto').required=nuevo||!registro?.tiene_foto;
   el('confirmGuardar').textContent=nuevo?'Registrar y guardar ficha':'Completar y guardar registro';
@@ -80,6 +95,7 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
   if(municipioSelect.options.length!==126)throw Error('No se pudo mostrar el listado de municipios. Intenta de nuevo.');
  }
  function validForm(){const f=el('confirmFichaForm'),desde=f.elements.anio_registro_ine,hasta=f.elements.anio_vencimiento_ine;
+  actualizarObligacionBanco();
   hasta.setCustomValidity(desde.value&&hasta.value&&Number(hasta.value)<Number(desde.value)?'El año de vencimiento debe ser igual o posterior al año de registro.':'');
   f.querySelectorAll('[data-documento]').forEach(input=>{const file=input.files[0];input.setCustomValidity(file&&(!/\.pdf$/i.test(file.name)||file.size>10*1024*1024||file.size<100)?'Selecciona un PDF válido de hasta 10 MB.':'');});
   if(!f.reportValidity())return false;
@@ -206,6 +222,7 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
  el('confirmAgregarExperiencia').addEventListener('click',()=>{if(el('confirmSinExperiencia').checked||experiencias.length>=5)return;experiencias.push(experienciaVacia());renderExperiences();actualizarEstadoExperiencia();});
  el('confirmFoto').addEventListener('change',()=>{const file=el('confirmFoto').files[0];if(file&&(file.size>2*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))){el('confirmFoto').value='';message('Selecciona una foto JPG, PNG o WebP de hasta 2 MB.',true);}showPhoto();updateVisiblePreview();});
  el('confirmFichaForm').querySelectorAll('[data-documento]').forEach(input=>input.addEventListener('change',()=>input.setCustomValidity('')));
+  for(const name of [...bankNames,'sucursal_bancaria'])el('confirmFichaForm').elements[name].addEventListener('input',actualizarObligacionBanco);
  el('confirmRevisar').addEventListener('click',preview);
  el('confirmCerrarPreview').addEventListener('click',()=>{el('confirmPreviewPane').classList.add('hidden');el('confirmRevisar').setAttribute('aria-expanded','false');el('confirmRevisar').focus();});
  el('confirmOtroRegistro').addEventListener('click',()=>{step(0);el('confirmCodigo').focus();});

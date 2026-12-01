@@ -290,6 +290,10 @@ body:has(#loginVista:not(.hidden)) > header {
 #confirmacionVista .confirm-new-choice #confirmNuevoNoDisponible { width:100%; color:#76584d; }
 #confirmacionVista .confirm-subheading { color:#4e1223; font-size:.95rem; font-weight:800; }
 #confirmacionVista #confirmRefuerzoFields .confirm-subheading { margin-block:1.4rem .55rem; }
+#confirmacionVista .confirm-bank-heading { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .8rem; }
+#confirmacionVista .confirm-bank-heading .confirm-subheading { margin-block:1.4rem .55rem; }
+#confirmacionVista .confirm-bank-badge { display:inline-flex; align-items:center; gap:.4rem; margin-block:1.4rem .55rem; padding:.25rem .6rem; border-radius:999px; background:#eaf6ed; color:#19613b; font-size:.72rem; font-weight:800; line-height:1.4; }
+#confirmacionVista .confirm-bank-dot { inline-size:.45rem; block-size:.45rem; flex:none; border-radius:50%; background:#23834d; }
 #confirmacionVista #confirmRefuerzoFields .confirm-grid { margin-block:.5rem 1rem; }
 #confirmacionVista #confirmRefuerzoFields .field { font-size:max(1rem,1em); }
 #confirmacionVista #confirmNuevoFields { margin-top:.3rem; }

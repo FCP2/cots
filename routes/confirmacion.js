@@ -8,7 +8,7 @@ const {pool}=require('../config/database');
 const {limit}=require('../middleware/limiter');
 const {token,hashToken,keyName}=require('../utils');
 const {registroCurricularSchema,VERSION_CAPTURA}=require('../validation/captura-curricular');
-const {refuerzoSchema}=require('../validation/refuerzo-inscripcion');
+const {refuerzoSchema,refuerzoActualizacionSchema}=require('../validation/refuerzo-inscripcion');
 const {cifrarDatosBancarios}=require('../utils/datos-bancarios');
 const router=express.Router();
 const COOKIE='cots_confirm';
@@ -22,7 +22,7 @@ const FICHA=z.object({nivel_estudios:z.enum(['primaria','secundaria','preparator
  .refine(v=>v.nivel_estudios!=='otro'||v.otro_nivel.length>0)
  .refine(v=>v.sin_experiencia_laboral?v.experiencias.length===0:v.experiencias.length>0);
 const NUEVO=z.object({codigo_invitacion:CODIGO,registro:registroCurricularSchema,ficha:FICHA,refuerzo:refuerzoSchema}).strict();
-const COMPLETAR=NUEVO.omit({codigo_invitacion:true});
+const COMPLETAR=z.object({registro:registroCurricularSchema,ficha:FICHA,refuerzo:refuerzoActualizacionSchema}).strict();
 const FALLA='No se pudo identificar un registro único con esos datos. Consulta al administrador si necesitas apoyo.';
 const CODIGO_INVALIDO='Código de invitación no disponible.';
 const fileDir=()=>process.env.PHOTO_STORAGE_DIR&&path.isAbsolute(process.env.PHOTO_STORAGE_DIR)?process.env.PHOTO_STORAGE_DIR:process.env.NODE_ENV==='production'?null:path.join(__dirname,'../private/fotos');
@@ -207,14 +207,21 @@ router.put('/completar',autenticar,async(req,res,next)=>{
  const parsed=COMPLETAR.safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:'Revisa los datos del registro, ficha y datos adicionales.'});
  const {registro:r,refuerzo:a,ficha:f}=parsed.data;
- let datosBancarios;
- try{datosBancarios=cifrarDatosBancarios(a);}
- catch{return res.status(503).json({error:'El almacenamiento protegido de datos bancarios aún no está configurado.'});}
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
-  const found=await c.query('SELECT id FROM inscripciones WHERE id=$1 AND version_captura IS NOT NULL AND eliminado_en IS NULL FOR UPDATE',[req.inscripcionId]);
+  const found=await c.query(`SELECT s.id,a.datos_bancarios_cifrados FROM inscripciones s
+   LEFT JOIN datos_refuerzo_inscripcion a ON a.inscripcion_id=s.id
+   WHERE s.id=$1 AND s.version_captura IS NOT NULL AND s.eliminado_en IS NULL FOR UPDATE OF s`,[req.inscripcionId]);
   if(!found.rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'El registro ya no está disponible.'});}
+  const cambiaBanco=Boolean(a.banco||a.clabe_interbancaria||a.cuenta_bancaria||a.sucursal_bancaria||a.titular);
+  let datosBancarios=found.rows[0].datos_bancarios_cifrados;
+  if(cambiaBanco){
+   try{datosBancarios=cifrarDatosBancarios(a);}
+   catch{await c.query('ROLLBACK');return res.status(503).json({error:'El almacenamiento protegido de datos bancarios aún no está configurado.'});}
+  }else if(!datosBancarios){
+   await c.query('ROLLBACK');return res.status(400).json({error:'Completa banco, CLABE, cuenta y titular para guardar este registro.'});
+  }
   await c.query(`UPDATE inscripciones SET nombre=$2,apellido_paterno=$3,apellido_materno=$4,curp=$5,edad=$6,
    telefono=$7,correo_electronico=$8,distrito_numero=$9,seccion_electoral=$10,id_municipio=$11,
    referente_nombre=$12,referente_apellido_paterno=$13,referente_apellido_materno=$14,rfc=$15,homoclave=$16,

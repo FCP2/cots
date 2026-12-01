@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261201-documentos">
+  <link rel="stylesheet" href="/css/styles.css?v=20261201-banco-guardado">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -243,12 +243,12 @@
        <label>Twitter / X<input class="field" name="twitter" maxlength="200"></label>
        <label>TikTok<input class="field" name="tiktok" maxlength="200"></label>
       </div>
-      <h3 class="confirm-subheading">Datos bancarios</h3><p>Estos datos se guardan protegidos y no aparecen en la ficha curricular ni en su PDF. Si recuperaste un registro, vuelve a capturarlos para confirmar la información.</p><div class="confirm-grid">
-       <label>Banco *<input class="field" name="banco" maxlength="120" required autocomplete="off"></label>
-       <label>CLABE interbancaria *<input class="field" name="clabe_interbancaria" type="text" inputmode="numeric" minlength="18" maxlength="18" pattern="[0-9]{18}" required autocomplete="off" aria-describedby="confirmClabeAyuda"><span id="confirmClabeAyuda" class="confirm-muted">18 dígitos, sin espacios.</span></label>
-       <label>Cuenta bancaria *<input class="field" name="cuenta_bancaria" type="text" inputmode="numeric" minlength="6" maxlength="20" pattern="[0-9]{6,20}" required autocomplete="off"></label>
+      <div class="confirm-bank-heading"><h3 class="confirm-subheading">Datos bancarios</h3><span id="confirmBancoEstado" class="confirm-bank-badge hidden" role="status"><span class="confirm-bank-dot" aria-hidden="true"></span>Datos bancarios guardados</span></div><p id="confirmBancoAyuda">Estos datos se guardan protegidos y no aparecen en la ficha curricular ni en su PDF.</p><div class="confirm-grid">
+       <label>Banco <span data-bank-required>*</span><input class="field" name="banco" maxlength="120" required autocomplete="off"></label>
+       <label>CLABE interbancaria <span data-bank-required>*</span><input class="field" name="clabe_interbancaria" type="text" inputmode="numeric" minlength="18" maxlength="18" pattern="[0-9]{18}" required autocomplete="off" aria-describedby="confirmClabeAyuda"><span id="confirmClabeAyuda" class="confirm-muted">18 dígitos, sin espacios.</span></label>
+       <label>Cuenta bancaria <span data-bank-required>*</span><input class="field" name="cuenta_bancaria" type="text" inputmode="numeric" minlength="6" maxlength="20" pattern="[0-9]{6,20}" required autocomplete="off"></label>
        <label>Sucursal bancaria<input class="field" name="sucursal_bancaria" maxlength="120"></label>
-       <label class="confirm-full">Nombre completo del titular *<input class="field" name="titular" maxlength="200" required autocomplete="off"></label>
+       <label class="confirm-full">Nombre completo del titular <span data-bank-required>*</span><input class="field" name="titular" maxlength="200" required autocomplete="off"></label>
       </div>
      </fieldset>
     <fieldset><legend>Experiencia laboral</legend><div class="confirm-experience-intro"><p id="confirmExperienciaAyuda" class="confirm-muted">Completa por lo menos una experiencia laboral.</p><label class="confirm-checkbox" for="confirmSinExperiencia"><input id="confirmSinExperiencia" name="sin_experiencia_laboral" type="checkbox" aria-describedby="confirmExperienciaAyuda"><span>No tengo experiencia laboral</span></label></div><div id="confirmExperienciaFields"><div id="confirmExperiencias" class="confirm-experiences"></div><button id="confirmAgregarExperiencia" class="btn-secondary" type="button">Agregar otra experiencia</button></div></fieldset>
@@ -360,5 +360,5 @@
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
 <script defer src="/js/app.js?v=20261201-adjuntos-admin"></script>
-<script defer src="/js/confirmacion.js?v=20261201-sw-fix"></script>
+<script defer src="/js/confirmacion.js?v=20261201-banco-opcional-guardado"></script>
 </body></html>

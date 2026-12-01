@@ -93,7 +93,7 @@ const activa={id:13,estado:'pendiente',vence_en:new Date('2030-01-01'),max_usos:
 test('completar un registro identificado actualiza el mismo ID y conserva foto y cargo',async()=>{
  const original=pool.connect,queries=[];
  pool.connect=async()=>({query:async(sql,params)=>{queries.push({sql,params});
-  if(sql.includes('SELECT id FROM inscripciones'))return {rows:[{id:50}]};
+  if(sql.includes('FOR UPDATE OF s'))return {rows:[{id:50,datos_bancarios_cifrados:null}]};
   return {rows:[]};},release(){}});
  try{
   const out=response();let error;
@@ -105,6 +105,47 @@ test('completar un registro identificado actualiza el mismo ID y conserva foto y
   assert.equal(queries.some(q=>q.sql.includes('INSERT INTO fichas_curriculares')),true);
   assert.equal(queries.some(q=>/foto_archivo|cargo_partido|area_adscripcion/.test(q.sql)),false);
   assert.equal(queries.at(-1).sql,'COMMIT');
+ }finally{pool.connect=original;}
+});
+
+test('al completar conserva los datos bancarios cifrados si no se vuelven a capturar',async()=>{
+ const original=pool.connect,queries=[],cifrados='cifrado-anterior';
+ pool.connect=async()=>({query:async(sql,params)=>{queries.push({sql,params});
+  if(sql.includes('FOR UPDATE OF s'))return {rows:[{id:50,datos_bancarios_cifrados:cifrados}]};
+  return {rows:[]};},release(){}});
+ try{
+  const refuerzo={...nuevoBody.refuerzo,banco:'',clabe_interbancaria:'',cuenta_bancaria:'',titular:''};
+  const out=response();let error;
+  await handler('put','/completar')({inscripcionId:50,body:{registro:nuevoBody.registro,refuerzo,ficha:nuevoBody.ficha}},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.body.ok,true);
+  assert.equal(queries.find(q=>q.sql.includes('INSERT INTO datos_refuerzo_inscripcion')).params[21],cifrados);
+  assert.equal(queries.at(-1).sql,'COMMIT');
+ }finally{pool.connect=original;}
+});
+
+test('al completar exige los cuatro campos bancarios si se cambia alguno',async()=>{
+ const original=pool.connect;let connected=false;
+ pool.connect=async()=>{connected=true;throw Error('No se debe escribir');};
+ try{
+  const refuerzo={...nuevoBody.refuerzo,clabe_interbancaria:'',cuenta_bancaria:'',titular:''};
+  const out=response();let error;
+  await handler('put','/completar')({inscripcionId:50,body:{registro:nuevoBody.registro,refuerzo,ficha:nuevoBody.ficha}},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.status,400);assert.equal(connected,false);
+ }finally{pool.connect=original;}
+});
+
+test('sin datos bancarios previos, completar exige su captura',async()=>{
+ const original=pool.connect,queries=[];
+ pool.connect=async()=>({query:async(sql,params)=>{queries.push({sql,params});
+  if(sql.includes('FOR UPDATE OF s'))return {rows:[{id:50,datos_bancarios_cifrados:null}]};
+  return {rows:[]};},release(){}});
+ try{
+  const refuerzo={...nuevoBody.refuerzo,banco:'',clabe_interbancaria:'',cuenta_bancaria:'',titular:''};
+  const out=response();let error;
+  await handler('put','/completar')({inscripcionId:50,body:{registro:nuevoBody.registro,refuerzo,ficha:nuevoBody.ficha}},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.status,400);
+  assert.equal(queries.some(q=>q.sql.includes('UPDATE inscripciones')),false);
+  assert.equal(queries.at(-1).sql,'ROLLBACK');
  }finally{pool.connect=original;}
 });
 
