@@ -420,6 +420,16 @@ async function descargarExcel(button,responsable){
 }
 $('exportarGeneral').addEventListener('click',()=>descargarExcel($('exportarGeneral')));
 $('exportarResponsable').addEventListener('click',()=>descargarExcel($('exportarResponsable'),$('responsableReporte').value));
+$('exportarLayoutRefuerzo').addEventListener('click',async()=>{
+ const button=$('exportarLayoutRefuerzo');botonCargando(button,true,'Preparando reporte...');
+ try{
+  const response=await fetch('/api/admin/reportes/layout-cot-refuerzo.xlsx',{credentials:'same-origin'});
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'No se pudo generar el reporte final.');}
+  const url=URL.createObjectURL(await response.blob());
+  const link=document.createElement('a');link.href=url;link.download='reporte-final-layout-cot-refuerzo.xlsx';
+  document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }catch(e){aviso(e.message,true);}finally{botonCargando(button,false);}
+});
 let filtroFichas=null,revisionFichas=[];
 const fechaLocal=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}T${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
 const hoy=new Date();

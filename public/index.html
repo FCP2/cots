@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261201-banco-guardado">
+  <link rel="stylesheet" href="/css/styles.css?v=20261201-textos-confirmacion">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -58,7 +58,7 @@
   <div id="confirmCodigoPane" class="confirm-card"><h2>Código de invitación</h2><p>Escribe el código de invitación que te compartieron.</p>
    <form id="confirmCodigoForm"><label for="confirmCodigo">Código de invitación</label><input id="confirmCodigo" name="codigo_invitacion" class="field" required maxlength="19" pattern="[A-Fa-f0-9]{4}(-[A-Fa-f0-9]{4}){3}" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="XXXX-XXXX-XXXX-XXXX"><button class="btn-primary" type="submit">Continuar</button></form>
   </div>
-  <div id="confirmIdentidadPane" class="confirm-card hidden"><div class="confirm-heading"><div><span class="confirm-kicker">Tu invitación</span><h2 id="confirmResponsable"></h2><p id="confirmEquipo"></p></div><button id="confirmCambiarCodigo" class="btn-secondary" type="button">Cambiar código</button></div>
+  <div id="confirmIdentidadPane" class="confirm-card hidden"><div class="confirm-heading"><div><span class="confirm-kicker confirm-kicker-question">¿Ya enviaste tus datos anteriormente? Actualiza tu registro</span><h2 id="confirmResponsable"></h2><p id="confirmEquipo"></p></div><button id="confirmCambiarCodigo" class="btn-secondary" type="button">Cambiar código</button></div>
      <p>Si ya llenaste una ficha curricular, escribe tu nombre completo y tu CURP o sección electoral como aparecen en ella.</p>
    <form id="confirmIdentidadForm" class="confirm-grid">
     <label>Nombre(s)<input name="nombre" class="field" required maxlength="100" autocomplete="given-name"></label>
@@ -255,7 +255,7 @@
     <fieldset><legend>Formación académica</legend><div class="confirm-grid"><label>Nivel máximo de estudios<select id="confirmNivel" name="nivel_estudios" class="field" required><option value="">Selecciona un nivel</option><option>primaria</option><option>secundaria</option><option>preparatoria</option><option>bachillerato</option><option>licenciatura</option><option>maestría</option><option>doctorado</option><option value="otro">Otro</option></select></label><label id="confirmOtroNivelLabel" class="hidden">Especifica el nivel<input id="confirmOtroNivel" name="otro_nivel" class="field" maxlength="100"></label><label>Estatus<select name="estatus_estudios" class="field" required><option value="">Selecciona un estatus</option><option value="inconcluso">Inconcluso</option><option value="concluido">Concluido</option><option value="titulado">Titulado</option></select></label></div></fieldset>
     <fieldset><legend>Cursos, talleres o diplomados</legend><label for="confirmCursos" class="confirm-muted">Describe los cursos que deseas agregar</label><textarea id="confirmCursos" name="cursos" class="field" rows="4" maxlength="5000"></textarea></fieldset>
     <fieldset><legend>Fotografía personal *</legend><label for="confirmFoto" class="confirm-photo-label">Sube una fotografía personal reciente, de frente y con el rostro claramente visible.</label><p id="confirmFotoAyuda" class="confirm-photo-help">La fotografía es obligatoria para completar tu ficha. Formatos permitidos: JPG, PNG o WebP. Tamaño máximo: 2 MB.</p><input id="confirmFoto" name="foto" class="field" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="confirmFotoAyuda" required><div id="confirmFotoBox" class="confirm-photo hidden"><img id="confirmFotoPreview" width="144" height="176" alt="Vista previa de tu fotografía personal"></div></fieldset>
-    <fieldset><legend>Documentos de respaldo</legend><p id="confirmPdfAyuda" class="confirm-muted">Puedes adjuntar cada documento en PDF de hasta 10 MB. Se guardan de forma privada y no aparecen en la vista previa de la ficha.</p><div class="confirm-grid">
+    <fieldset><legend>Adjunta aquí tu documentación personal únicamente en formato PDF.</legend><p id="confirmPdfAyuda" class="confirm-muted">Si no tienes la constancia de situación fiscal, puedes dejar ese documento vacío.</p><div class="confirm-grid">
      <label>INE parte frontal al 200%<input class="field" name="ine_frente" data-documento="ine_frente" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="ine_frente" class="confirm-muted"></span></label>
      <label>INE parte trasera al 200%<input class="field" name="ine_reverso" data-documento="ine_reverso" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="ine_reverso" class="confirm-muted"></span></label>
      <label>Acta de nacimiento legible<input class="field" name="acta_nacimiento" data-documento="acta_nacimiento" type="file" accept="application/pdf,.pdf" aria-describedby="confirmPdfAyuda"><span data-documento-status="acta_nacimiento" class="confirm-muted"></span></label>
@@ -329,6 +329,7 @@
   </div>
   <section id="panelMetricas" class="hidden space-y-5" hidden aria-label="Métricas y reportes"><div class="card"><h3 class="font-extrabold text-lg text-guinda">Registros por responsable</h3><p class="text-sm text-slate-600 mt-1">Cada anillo representa su porcentaje del total de inscripciones.</p><div id="metricasResponsables" class="metricas-grid mt-4" tabindex="0" aria-label="Tarjetas de registros por responsable; desplázate para ver más responsables"></div></div>
    <div class="card"><h3 class="font-extrabold text-lg text-guinda">Reportes en Excel</h3><p class="text-sm text-slate-600 mt-1">Descarga el total de inscripciones o el detalle de un responsable. El Excel incluye la CURP completa cuando se proporcionó; conserva el archivo en un lugar seguro.</p><div class="report-controls mt-4"><button id="exportarGeneral" type="button" class="btn-primary">Descargar reporte general</button><label><span class="label">Responsable</span><select id="responsableReporte" class="field"><option value="">Selecciona un responsable</option></select></label><button id="exportarResponsable" type="button" class="btn-secondary" disabled>Descargar por responsable</button></div></div>
+   <div class="card"><h3 class="font-extrabold text-lg text-guinda">Reporte final · Layout Cot Refuerzo</h3><p class="text-sm text-slate-600 mt-1">Incluye únicamente registros activos con identificador de captura, también los nuevos. Contiene datos personales y bancarios: guarda la descarga en un lugar seguro.</p><div class="report-controls mt-4"><button id="exportarLayoutRefuerzo" type="button" class="btn-primary">Descargar reporte final</button></div></div>
   </section>
   <section id="panelFichas" class="hidden space-y-5" hidden aria-labelledby="tituloReporteFichas">
    <div class="card"><h3 id="tituloReporteFichas" class="font-extrabold text-lg text-guinda">Reporte general de fichas curriculares</h3>
@@ -359,6 +360,6 @@
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261201-adjuntos-admin"></script>
-<script defer src="/js/confirmacion.js?v=20261201-banco-opcional-guardado"></script>
+<script defer src="/js/app.js?v=20261201-reporte-final"></script>
+<script defer src="/js/confirmacion.js?v=20261201-nivel-academico"></script>
 </body></html>

@@ -11,6 +11,7 @@ const {pool}=require('../config/database');
 const {auth,admin}=require('../middleware/auth');
 const {token,hashToken,audit}=require('../utils');
 const {claveConfigurada,cifrarCodigo,descifrarCodigo}=require('../utils/codigo-invitacion');
+const {descifrarDatosBancarios}=require('../utils/datos-bancarios');
 const {limit}=require('../middleware/limiter');
 const router=express.Router();
 router.use(auth,admin);
@@ -265,6 +266,50 @@ router.delete('/inscripciones/:id',async(req,res,next)=>{
   await c.query('COMMIT');
   res.json({ok:true,id:rows[0].id});
  }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});next(e);}finally{c?.release();}
+});
+router.get('/reportes/layout-cot-refuerzo.xlsx',async(req,res,next)=>{
+ try{
+  const {rows}=await pool.query(`SELECT s.id,s.apellido_paterno,s.apellido_materno,s.nombre,s.curp,
+   s.rfc,s.homoclave,s.seccion_electoral,s.correo_electronico,s.telefono,s.distrito_numero,
+   a.fecha_nacimiento,a.sexo,a.nacionalidad,a.calle,a.numero_exterior,a.numero_interior,
+   a.colonia,a.codigo_postal,COALESCE(m.nombre,a.municipio) AS municipio,a.estado,a.clave_elector,
+   a.anio_registro_ine,a.anio_vencimiento_ine,a.lugar_nacimiento,a.telefono_fijo,
+   a.facebook,a.instagram,a.twitter,a.tiktok,a.entidad_ine,a.datos_bancarios_cifrados
+   FROM inscripciones s
+   LEFT JOIN datos_refuerzo_inscripcion a ON a.inscripcion_id=s.id
+   LEFT JOIN municipios_edomex m ON m.id=s.id_municipio
+   WHERE s.eliminado_en IS NULL AND s.version_captura IS NOT NULL
+   ORDER BY s.distrito_numero,s.seccion_electoral,s.apellido_paterno,s.apellido_materno,s.nombre,s.id`);
+  const book=new ExcelJS.Workbook();book.creator='PROPUESTA COTS';
+  const sheet=book.addWorksheet('LayoutCotRefuerzo',{views:[{state:'frozen',ySplit:1,xSplit:4}]});
+  const headers=['NUMERO CONSECUTIVO','PRIMER APELLIDO','SEGUNDO APELLIDO','NOMBRE (S)','FECHA DE NACIMIENTO','SEXO','NACIONALIDAD','CALLE','NUMERO EXTERIOR *','NUMERO INTERIOR','COLONIA','CODIGO POSTAL','MUNICIPIO','ESTADO','CLAVE DE ELECTOR','CURP','AÑO DE REGISTRO INE','AÑO DE VENCIMIENTO INE','LUGAR DE NACIMIENTO','RFC','SECCION DE LA INE','CORREO ELECTRONICO*','TELEFONO CELULAR*','TELEFONO FIJO','FACEBOOK','INSTAGRAM','TWITTER','TIKTOK','BANCO*','CLABE INTERBANCARIA*','CUENTA BANCARIA*','SUCURSAL BANCARIA','ENTIDAD*','DISTRITO*','TITULAR* (NOMBRE COMPLETO DEL TITULAR)'];
+  sheet.columns=headers.map(header=>({header,width:Math.min(40,Math.max(17,header.length+3))}));
+  const header=sheet.getRow(1);header.height=38;
+  header.eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};cell.alignment={vertical:'middle',wrapText:true};});
+  const valor=value=>value==null?'':String(value);
+  for(const [index,x] of rows.entries()){
+   let bank={};
+   if(x.datos_bancarios_cifrados){
+    try{bank=descifrarDatosBancarios(x.datos_bancarios_cifrados);}
+    catch{return res.status(503).json({error:'No se pudo leer la información bancaria protegida. Verifica la clave de cifrado antes de generar el reporte.'});}
+   }
+   const fecha=x.fecha_nacimiento?new Date(x.fecha_nacimiento):null;
+   const row=sheet.addRow([index+1,valor(x.apellido_paterno),valor(x.apellido_materno),valor(x.nombre),
+    fecha&&Number.isFinite(+fecha)?fecha:'',valor(x.sexo),valor(x.nacionalidad),valor(x.calle),valor(x.numero_exterior),
+    valor(x.numero_interior),valor(x.colonia),valor(x.codigo_postal),valor(x.municipio),valor(x.estado),
+    valor(x.clave_elector),valor(x.curp),valor(x.anio_registro_ine),valor(x.anio_vencimiento_ine),
+    valor(x.lugar_nacimiento),x.rfc?`${x.rfc}${x.homoclave||''}`:'',valor(x.seccion_electoral),
+    valor(x.correo_electronico),valor(x.telefono),valor(x.telefono_fijo),valor(x.facebook),valor(x.instagram),
+    valor(x.twitter),valor(x.tiktok),valor(bank.banco),valor(bank.clabe_interbancaria),valor(bank.cuenta_bancaria),
+    valor(bank.sucursal_bancaria),valor(x.entidad_ine),x.distrito_numero==null?'':Number(x.distrito_numero),valor(bank.titular)]);
+   row.getCell(5).numFmt='dd/mm/yyyy';
+   for(const col of [12,15,16,17,18,20,21,23,24,30,31])row.getCell(col).numFmt='@';
+  }
+  sheet.autoFilter={from:'A1',to:'AI1'};
+  res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+   'Content-Disposition':'attachment; filename="reporte-final-layout-cot-refuerzo.xlsx"','Cache-Control':'no-store'});
+  res.send(Buffer.from(await book.xlsx.writeBuffer()));
+ }catch(e){next(e);}
 });
 router.get('/reportes/inscripciones.xlsx',async(req,res,next)=>{
  try{

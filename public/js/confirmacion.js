@@ -149,11 +149,14 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
   form.elements.rfc.value=registro.rfc?`${registro.rfc}${registro.homoclave?`-${registro.homoclave}`:''}`:'';
   el('confirmNuevoDistrito').dispatchEvent(new Event('change'));
   const niveles=['primaria','secundaria','preparatoria','bachillerato','licenciatura','maestría','doctorado'];
-  el('confirmNivel').value=niveles.includes(registro.nivel_estudios)?registro.nivel_estudios:registro.nivel_estudios?'otro':'';
-  el('confirmOtroNivel').value=el('confirmNivel').value==='otro'?registro.nivel_estudios:'';
+  const nivelGuardado=String(registro.nivel_estudios||'').trim();
+  const nivelEstandar=niveles.find(nivel=>nivel.toLocaleLowerCase('es')===nivelGuardado.toLocaleLowerCase('es'));
+  el('confirmNivel').value=nivelEstandar|| (nivelGuardado?'otro':'');
+  el('confirmOtroNivel').value=nivelGuardado&&!nivelEstandar?nivelGuardado:'';
   el('confirmFichaForm').elements.estatus_estudios.value=registro.estatus_estudios||'';
-  el('confirmCursos').value=registro.cursos||'';el('confirmSinExperiencia').checked=Boolean(registro.sin_experiencia_laboral);el('confirmNivel').dispatchEvent(new Event('change'));
+  el('confirmCursos').value=registro.cursos||'';el('confirmSinExperiencia').checked=Boolean(registro.sin_experiencia_laboral);
   renderExperiences();actualizarEstadoExperiencia();showPhoto();
+  el('confirmNivel').dispatchEvent(new Event('change'));
   const docs=await request('/api/confirmacion/documentos');
   document.querySelectorAll('[data-documento-status]').forEach(node=>{node.textContent=docs.tipos.includes(node.dataset.documentoStatus)?'Archivo ya cargado':'';});
   step(2);

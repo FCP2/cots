@@ -269,6 +269,7 @@ body:has(#loginVista:not(.hidden)) > header {
 #confirmacionVista .confirm-hero h1 { margin:.4rem 0; font-family:Georgia,serif; font-size:clamp(2rem,6cqi,3.25rem); line-height:1.12; }
 #confirmacionVista .confirm-hero p { max-width:37rem; line-height:1.6; color:#f4e7e9; }
 #confirmacionVista .confirm-kicker { color:var(--confirm-gold); font-size:.74rem; font-weight:800; text-transform:uppercase; letter-spacing:.12em; }
+#confirmacionVista .confirm-kicker-question { text-transform:none; letter-spacing:.02em; line-height:1.4; }
 #confirmacionVista .confirm-steps { display:flex; flex-wrap:wrap; gap:.4rem; padding:.9rem 1rem; border:1px solid #e8dfd6; background:#f2eee8; }
 #confirmacionVista .confirm-steps span { padding:.4rem .7rem; border-radius:2rem; color:#675c58; font-size:.76rem; font-weight:700; }
 #confirmacionVista .confirm-steps .active { background:var(--confirm-wine); color:white; }
