@@ -332,19 +332,17 @@
    <div class="card"><h3 class="font-extrabold text-lg text-guinda">Reporte final · Layout Cot Refuerzo</h3><p class="text-sm text-slate-600 mt-1">Incluye únicamente registros activos con identificador de captura, también los nuevos. Contiene datos personales y bancarios: guarda la descarga en un lugar seguro.</p><div class="report-controls mt-4"><button id="exportarLayoutRefuerzo" type="button" class="btn-primary">Descargar reporte final</button></div></div>
   </section>
   <section id="panelFichas" class="hidden space-y-5" hidden aria-labelledby="tituloReporteFichas">
-   <div class="card"><h3 id="tituloReporteFichas" class="font-extrabold text-lg text-guinda">Reporte general de fichas curriculares</h3>
-    <p class="text-sm text-slate-600 mt-1">Selecciona la fecha y hora de creación de los registros. El archivo ZIP contendrá un PDF por ficha en carpetas de distrito federal y sección electoral. Se omiten duplicados verificables sin modificar la base de datos.</p>
+   <div class="card"><h3 id="tituloReporteFichas" class="font-extrabold text-lg text-guinda">Reporte general de fichas curriculares con documentación</h3>
+    <p class="text-sm text-slate-600 mt-1">Consulta todos los registros con al menos un PDF cargado. El ZIP incluye LayoutCotRefuerzo.xlsx en la raíz y, por distrito y sección, una carpeta por registro con su ficha curricular y una subcarpeta de documentos. Los nombres se presentan con mayúsculas y minúsculas normalizadas, conservando los acentos capturados. Si hay grafías parecidas, el Excel agrega una hoja para revisarlas sin alterar los datos originales.</p>
     <form id="reporteFichasForm" class="report-fichas-form mt-4" aria-labelledby="tituloReporteFichas">
-     <label><span class="label">Desde · fecha y hora</span><input id="fichasDesde" name="desde" type="datetime-local" class="field" required></label>
-     <label><span class="label">Hasta · fecha y hora</span><input id="fichasHasta" name="hasta" type="datetime-local" class="field" required></label>
-     <button id="consultarFichas" class="btn-primary" type="submit">Consultar fichas</button>
+     <button id="consultarFichas" class="btn-primary" type="submit">Consultar registros con documentos</button>
     </form>
-    <p class="text-xs text-slate-500 mt-3">Las horas se interpretan según la zona horaria de este dispositivo. El rango incluye ambos extremos. Los registros se procesan por bloques y se entregan en un solo ZIP, organizado por distrito y sección.</p>
+    <p class="text-xs text-slate-500 mt-3">La consulta abarca todos los registros activos con identificador de captura y de uno a siete documentos PDF. Se procesan por bloques.</p>
    </div>
    <div id="fichasResultado" class="card hidden" aria-live="polite">
     <h4 class="font-extrabold text-guinda">Resultado de la consulta</h4><p id="fichasResumen" class="mt-2 text-sm"></p><p id="fichasFotosAviso" class="hidden mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert"></p>
     <div id="fichasRevision" class="mt-4"></div>
-    <button id="descargarFichas" type="button" class="btn-primary mt-4">Descargar fichas en ZIP</button><p id="fichasDescargaEstado" class="text-sm text-slate-600 mt-2" role="status"></p>
+    <button id="descargarFichas" type="button" class="btn-primary mt-4">Descargar fichas y documentos en ZIP</button><p id="fichasDescargaEstado" class="text-sm text-slate-600 mt-2" role="status"></p>
    </div>
   </section>
  </section>
@@ -360,6 +358,6 @@
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261201-reporte-final"></script>
+<script defer src="/js/app.js?v=20261202-fichas-documentadas"></script>
 <script defer src="/js/confirmacion.js?v=20261202-fichas-coincidentes"></script>
 </body></html>

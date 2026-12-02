@@ -431,24 +431,18 @@ $('exportarLayoutRefuerzo').addEventListener('click',async()=>{
  }catch(e){aviso(e.message,true);}finally{botonCargando(button,false);}
 });
 let filtroFichas=null,revisionFichas=[];
-const fechaLocal=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}T${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
-const hoy=new Date();
-const inicioHoy=new Date(hoy.getFullYear(),hoy.getMonth(),hoy.getDate());
-$('fichasDesde').value=fechaLocal(inicioHoy);$('fichasHasta').value=fechaLocal(hoy);
 $('reporteFichasForm').addEventListener('input',()=>{filtroFichas=null;view('fichasResultado',false);});
 $('reporteFichasForm').addEventListener('submit',async e=>{
  e.preventDefault();if(!e.target.reportValidity()||$('consultarFichas').disabled)return;
- const desde=new Date($('fichasDesde').value),hasta=new Date($('fichasHasta').value);
- if(!Number.isFinite(+desde)||!Number.isFinite(+hasta)||desde>hasta){aviso('Revisa el rango de fecha y hora.',true);return;}
- const filtro={desde:desde.toISOString(),hasta:hasta.toISOString()};
+ const filtro={documentadas:'true'};
  botonCargando($('consultarFichas'),true,'Consultando...');
  try{
   $('fichasDescargaEstado').textContent='';
   const params=new URLSearchParams(filtro);
   const data=await api(`/api/admin/reportes/fichas/previa?${params}`);
-  if(!data||!Array.isArray(data.duplicados)||!Array.isArray(data.revision)||typeof data.firma!=='string'||!Number.isFinite(data.encontrados)||!Number.isFinite(data.fichas)||!Number.isFinite(data.sin_foto)||!Number.isFinite(data.fotos_no_disponibles))throw Error('La respuesta de fichas está incompleta. Actualiza la página e inténtalo de nuevo.');
+  if(!data||!Array.isArray(data.duplicados)||!Array.isArray(data.revision)||typeof data.firma!=='string'||!Number.isFinite(data.encontrados)||!Number.isFinite(data.fichas)||!Number.isFinite(data.documentos)||!Number.isFinite(data.sin_foto)||!Number.isFinite(data.fotos_no_disponibles))throw Error('La respuesta de fichas está incompleta. Actualiza la página e inténtalo de nuevo.');
   filtroFichas={...filtro,firma:data.firma};revisionFichas=data.revision;
-  $('fichasResumen').textContent=`${data.encontrados} registros con ficha · ${data.fichas} fichas después de omitir ${data.duplicados.reduce((n,x)=>n+x.omitidos_ids.length,0)} duplicados verificables · ${data.revision.length} grupos para revisión · ${data.sin_foto} sin fotografía registrada · ${data.fotos_no_disponibles} fotografías registradas no disponibles en este servidor.`;
+  $('fichasResumen').textContent=`${data.fichas} registros con documentación · ${data.documentos} archivos PDF · ${data.sin_foto} sin fotografía registrada · ${data.fotos_no_disponibles} fotografías registradas no disponibles en este servidor.`;
   $('fichasFotosAviso').textContent=data.fotos_no_disponibles?`No se generará un ZIP con fotografías faltantes. Hay ${data.fotos_no_disponibles} archivo(s) de foto registrados en la base de datos que este servidor no puede leer. Genera el reporte en el servidor que tiene montado el disco de fotografías o restaura los archivos antes de descargar.`:'';
   view('fichasFotosAviso',data.fotos_no_disponibles>0);
   const box=$('fichasRevision');box.replaceChildren();
@@ -482,13 +476,13 @@ $('descargarFichas').addEventListener('click',async()=>{
   if(response.body){
    const reader=response.body.getReader(),chunks=[];let bytes=0;
    while(true){const {done,value}=await reader.read();if(done)break;chunks.push(value);bytes+=value.byteLength;
-    estado.textContent=`Generando ${total||'las'} fichas y descargando ZIP: ${(bytes/1048576).toFixed(1)} MB recibidos…`;
+    estado.textContent=`Generando ${total||'las'} fichas con documentos y descargando ZIP: ${(bytes/1048576).toFixed(1)} MB recibidos…`;
    }
    blob=new Blob(chunks,{type:'application/zip'});
   }else blob=await response.blob();
   const url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download=`fichas-curriculares-${new Date().toISOString().slice(0,10)}.zip`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-  estado.textContent=`ZIP listo: ${total||'las'} fichas organizadas por distrito y sección.`;
+  estado.textContent=`ZIP listo: ${total||'las'} fichas con documentos y LayoutCotRefuerzo.xlsx.`;
  }catch(err){estado.textContent='La descarga no terminó.';aviso(err.message,true);}finally{botonCargando(button,false);}
 });
 function celdaFicha(row,value){const td=document.createElement('td');td.textContent=value==null?'':String(value);row.append(td);}

@@ -3,10 +3,11 @@ const express=require('express');
 const {z}=require('zod');
 const crypto=require('crypto');
 const fs=require('node:fs/promises');
+const {createReadStream}=require('node:fs');
 const path=require('node:path');
 const ExcelJS=require('exceljs');
 const {ZipArchive}=require('archiver');
-const {preparar,resolver,renderPDF,filename,fotoDisponible}=require('../services/reporte-fichas');
+const {preparar,resolver,renderPDF,filename,fotoDisponible,title,normalizar}=require('../services/reporte-fichas');
 const {pool}=require('../config/database');
 const {auth,admin}=require('../middleware/auth');
 const {token,hashToken,audit}=require('../utils');
@@ -267,9 +268,8 @@ router.delete('/inscripciones/:id',async(req,res,next)=>{
   res.json({ok:true,id:rows[0].id});
  }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});next(e);}finally{c?.release();}
 });
-router.get('/reportes/layout-cot-refuerzo.xlsx',async(req,res,next)=>{
- try{
-  const {rows}=await pool.query(`SELECT s.id,s.apellido_paterno,s.apellido_materno,s.nombre,s.curp,
+async function consultarDatosLayout(ids=null){
+ const {rows}=await pool.query(`SELECT s.id,s.apellido_paterno,s.apellido_materno,s.nombre,s.curp,
    s.rfc,s.homoclave,s.seccion_electoral,s.correo_electronico,s.telefono,s.distrito_numero,
    a.fecha_nacimiento,a.sexo,a.nacionalidad,a.calle,a.numero_exterior,a.numero_interior,
    a.colonia,a.codigo_postal,COALESCE(m.nombre,a.municipio) AS municipio,a.estado,a.clave_elector,
@@ -279,7 +279,11 @@ router.get('/reportes/layout-cot-refuerzo.xlsx',async(req,res,next)=>{
    LEFT JOIN datos_refuerzo_inscripcion a ON a.inscripcion_id=s.id
    LEFT JOIN municipios_edomex m ON m.id=s.id_municipio
    WHERE s.eliminado_en IS NULL AND s.version_captura IS NOT NULL
-   ORDER BY s.distrito_numero,s.seccion_electoral,s.apellido_paterno,s.apellido_materno,s.nombre,s.id`);
+    AND ($1::bigint[] IS NULL OR s.id=ANY($1::bigint[]))
+   ORDER BY s.distrito_numero,s.seccion_electoral,s.apellido_paterno,s.apellido_materno,s.nombre,s.id`,[ids]);
+ return rows;
+}
+function crearLibroLayout(rows,{normalizar=false}={}){
   const book=new ExcelJS.Workbook();book.creator='PROPUESTA COTS';
   const sheet=book.addWorksheet('LayoutCotRefuerzo',{views:[{state:'frozen',ySplit:1,xSplit:4}]});
   const headers=['NUMERO CONSECUTIVO','PRIMER APELLIDO','SEGUNDO APELLIDO','NOMBRE (S)','FECHA DE NACIMIENTO','SEXO','NACIONALIDAD','CALLE','NUMERO EXTERIOR *','NUMERO INTERIOR','COLONIA','CODIGO POSTAL','MUNICIPIO','ESTADO','CLAVE DE ELECTOR','CURP','AÑO DE REGISTRO INE','AÑO DE VENCIMIENTO INE','LUGAR DE NACIMIENTO','RFC','SECCION DE LA INE','CORREO ELECTRONICO*','TELEFONO CELULAR*','TELEFONO FIJO','FACEBOOK','INSTAGRAM','TWITTER','TIKTOK','BANCO*','CLABE INTERBANCARIA*','CUENTA BANCARIA*','SUCURSAL BANCARIA','ENTIDAD*','DISTRITO*','TITULAR* (NOMBRE COMPLETO DEL TITULAR)'];
@@ -287,29 +291,61 @@ router.get('/reportes/layout-cot-refuerzo.xlsx',async(req,res,next)=>{
   const header=sheet.getRow(1);header.height=38;
   header.eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};cell.alignment={vertical:'middle',wrapText:true};});
   const valor=value=>value==null?'':String(value);
+  const texto=value=>normalizar?title(value):valor(value);
   for(const [index,x] of rows.entries()){
    let bank={};
    if(x.datos_bancarios_cifrados){
     try{bank=descifrarDatosBancarios(x.datos_bancarios_cifrados);}
-    catch{return res.status(503).json({error:'No se pudo leer la información bancaria protegida. Verifica la clave de cifrado antes de generar el reporte.'});}
+    catch{throw Object.assign(new Error('No se pudo leer la información bancaria protegida. Verifica la clave de cifrado antes de generar el reporte.'),{code:'BANK_DECRYPT'});}
    }
    const fecha=x.fecha_nacimiento?new Date(x.fecha_nacimiento):null;
-   const row=sheet.addRow([index+1,valor(x.apellido_paterno),valor(x.apellido_materno),valor(x.nombre),
-    fecha&&Number.isFinite(+fecha)?fecha:'',valor(x.sexo),valor(x.nacionalidad),valor(x.calle),valor(x.numero_exterior),
-    valor(x.numero_interior),valor(x.colonia),valor(x.codigo_postal),valor(x.municipio),valor(x.estado),
+   const row=sheet.addRow([index+1,texto(x.apellido_paterno),texto(x.apellido_materno),texto(x.nombre),
+    fecha&&Number.isFinite(+fecha)?fecha:'',texto(x.sexo),texto(x.nacionalidad),texto(x.calle),valor(x.numero_exterior),
+    valor(x.numero_interior),valor(x.colonia),valor(x.codigo_postal),texto(x.municipio),texto(x.estado),
     valor(x.clave_elector),valor(x.curp),valor(x.anio_registro_ine),valor(x.anio_vencimiento_ine),
-    valor(x.lugar_nacimiento),x.rfc?`${x.rfc}${x.homoclave||''}`:'',valor(x.seccion_electoral),
+    texto(x.lugar_nacimiento),x.rfc?`${x.rfc}${x.homoclave||''}`:'',valor(x.seccion_electoral),
     valor(x.correo_electronico),valor(x.telefono),valor(x.telefono_fijo),valor(x.facebook),valor(x.instagram),
     valor(x.twitter),valor(x.tiktok),valor(bank.banco),valor(bank.clabe_interbancaria),valor(bank.cuenta_bancaria),
-    valor(bank.sucursal_bancaria),valor(x.entidad_ine),x.distrito_numero==null?'':Number(x.distrito_numero),valor(bank.titular)]);
+    valor(bank.sucursal_bancaria),texto(x.entidad_ine),x.distrito_numero==null?'':Number(x.distrito_numero),texto(bank.titular)]);
    row.getCell(5).numFmt='dd/mm/yyyy';
    for(const col of [12,15,16,17,18,20,21,23,24,30,31])row.getCell(col).numFmt='@';
   }
   sheet.autoFilter={from:'A1',to:'AI1'};
+  return book;
+}
+function agregarRevisionGrafias(book,fichas){
+ const analisis=preparar(fichas),porId=new Map(fichas.map(f=>[String(f.id),f]));
+ const avisos=[],pares=new Set();
+ const incluir=(idA,idB,motivo)=>{
+  const ids=[String(idA),String(idB)].sort((a,b)=>BigInt(a)<BigInt(b)?-1:1);
+  if(pares.has(ids.join(':')))return;
+  const a=porId.get(ids[0]),b=porId.get(ids[1]);
+  if(!a||!b||a.nombre_completo===b.nombre_completo)return;
+  pares.add(ids.join(':'));
+  avisos.push([ids[0],a.nombre_completo,ids[1],b.nombre_completo,motivo]);
+ };
+ for(const grupo of analisis.duplicates)for(const id of grupo.omitidos_ids)
+  incluir(grupo.conservado_id,id,'Identificador repetido; verificar grafía');
+ for(const grupo of analisis.groups)for(let i=0;i<grupo.registros.length;i++)
+  for(let j=i+1;j<grupo.registros.length;j++)
+   incluir(grupo.registros[i].id,grupo.registros[j].id,'Nombres similares; verificar si son la misma persona');
+ if(!avisos.length)return;
+ const sheet=book.addWorksheet('Revisión de grafías');
+ sheet.columns=[{header:'ID 1',width:15},{header:'Nombre registrado 1',width:38},
+  {header:'ID 2',width:15},{header:'Nombre registrado 2',width:38},{header:'Motivo para revisión',width:55}];
+ for(const aviso of avisos)sheet.addRow(aviso);
+ sheet.getRow(1).font={bold:true,color:{argb:'FFFFFFFF'}};
+ sheet.getRow(1).fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};
+ sheet.autoFilter={from:'A1',to:'E1'};
+}
+router.get('/reportes/layout-cot-refuerzo.xlsx',async(req,res,next)=>{
+ try{
+  const rows=await consultarDatosLayout();
+  const book=crearLibroLayout(rows);
   res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
    'Content-Disposition':'attachment; filename="reporte-final-layout-cot-refuerzo.xlsx"','Cache-Control':'no-store'});
   res.send(Buffer.from(await book.xlsx.writeBuffer()));
- }catch(e){next(e);}
+ }catch(e){if(e.code==='BANK_DECRYPT')return res.status(503).json({error:e.message});next(e);}
 });
 router.get('/reportes/inscripciones.xlsx',async(req,res,next)=>{
  try{
@@ -374,28 +410,36 @@ router.get('/reportes/inscripciones.xlsx',async(req,res,next)=>{
   res.send(Buffer.from(await book.xlsx.writeBuffer()));
  }catch(e){next(e);}
 });
-const rangoFichasBase=z.object({desde:z.string().datetime({offset:true}),hasta:z.string().datetime({offset:true})}).strict();
-const rangoFichas=rangoFichasBase.refine(v=>new Date(v.desde)<=new Date(v.hasta));
+const rangoFichasBase=z.object({desde:z.string().datetime({offset:true}).optional(),hasta:z.string().datetime({offset:true}).optional(),documentadas:z.literal('true').optional()}).strict();
+const rangoValido=v=>v.documentadas==='true'||Boolean(v.desde&&v.hasta&&new Date(v.desde)<=new Date(v.hasta));
+const rangoFichas=rangoFichasBase.refine(rangoValido);
 async function consultarFichas(rango){
  const rows=[];
  let cursorFecha=null,cursorId=null;
+ const documentadas=rango.documentadas==='true';
+ const filtro=documentadas
+  ?`AND s.version_captura IS NOT NULL AND EXISTS (SELECT 1 FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id)
+    AND ($1::timestamptz IS NULL OR (s.creado_en,s.id)<($1::timestamptz,$2::bigint))`
+  :`AND s.creado_en >= $1::timestamptz AND s.creado_en <= $2::timestamptz
+    AND ($3::timestamptz IS NULL OR (s.creado_en,s.id)<($3::timestamptz,$4::bigint))`;
  while(true){
  const pagina=await pool.query(`SELECT s.id,s.nombre,s.apellido_paterno,s.apellido_materno,s.curp,s.rfc,s.homoclave,
   s.telefono,s.distrito_numero,s.seccion_electoral,s.creado_en,d.cabecera,
   f.nivel_estudios,f.estatus_estudios,f.cursos,f.sin_experiencia_laboral,f.foto_archivo,f.actualizado_en,
+  (SELECT count(*)::int FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_count,
+  (SELECT max(doc.actualizado_en) FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_actualizados_en,
   COALESCE((SELECT json_agg(json_build_object('puesto',e.puesto,'institucion',e.institucion,
    'periodo_inicio',e.periodo_inicio,'periodo_fin',e.periodo_fin) ORDER BY e.orden)
    FROM experiencias_laborales e WHERE e.inscripcion_id=s.id),'[]'::json) AS experiencias
   FROM inscripciones s JOIN fichas_curriculares f ON f.inscripcion_id=s.id
   JOIN distritos_federales d ON d.numero=s.distrito_numero
-  WHERE s.eliminado_en IS NULL AND s.creado_en >= $1::timestamptz AND s.creado_en <= $2::timestamptz
-   AND ($3::timestamptz IS NULL OR (s.creado_en,s.id)<($3::timestamptz,$4::bigint))
-  ORDER BY s.creado_en DESC,s.id DESC LIMIT 250`,[rango.desde,rango.hasta,cursorFecha,cursorId]);
+  WHERE s.eliminado_en IS NULL ${filtro}
+  ORDER BY s.creado_en DESC,s.id DESC LIMIT 250`,documentadas?[cursorFecha,cursorId]:[rango.desde,rango.hasta,cursorFecha,cursorId]);
  rows.push(...pagina.rows);
  if(pagina.rows.length<250)break;
  const ultimo=pagina.rows.at(-1);cursorFecha=ultimo.creado_en;cursorId=ultimo.id;
  }
- const reporte=preparar(rows);
+ const reporte=documentadas?{items:rows.map(normalizar),duplicates:[],groups:[]}:preparar(rows);
  reporte.firma=crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
  return reporte;
 }
@@ -408,6 +452,40 @@ async function estadoFotos(fichas){
  }
  return {sin_foto:fichas.length-conArchivo.length,fotos_no_disponibles:fotosNoDisponibles};
 }
+const NOMBRES_DOCUMENTOS={ine_frente:'INE frontal',ine_reverso:'INE trasera',acta_nacimiento:'Acta de nacimiento',comprobante_domicilio:'Comprobante de domicilio',estado_cuenta:'Estado de cuenta',constancia_fiscal:'Constancia de situacion fiscal',curp_actualizada:'CURP actualizada'};
+async function prepararDocumentos(fichas){
+ const ids=fichas.map(f=>String(f.id));
+ const {rows}=await pool.query(`SELECT inscripcion_id,tipo,archivo,bytes FROM documentos_inscripcion
+  WHERE inscripcion_id=ANY($1::bigint[]) ORDER BY inscripcion_id,tipo`,[ids]);
+ const base=directorioFotos();
+ if(!base)throw Object.assign(new Error('El disco de documentos no está disponible en este servidor.'),{status:409});
+ const porRegistro=new Map(ids.map(id=>[id,[]]));
+ for(const doc of rows){
+  if(!TIPOS_DOCUMENTO.has(doc.tipo)||!/^[0-9a-f-]{36}\.pdf$/.test(doc.archivo))
+   throw Object.assign(new Error('Hay un documento con una referencia no válida. Revisa el registro antes de descargar.'),{status:409});
+  const destino=path.join(base,'documentos',doc.archivo);
+  const stat=await fs.stat(destino).catch(()=>null);
+  if(!stat?.isFile()||stat.size!==doc.bytes)
+   throw Object.assign(new Error(`Falta un documento del registro #${doc.inscripcion_id} en este servidor. Revisa el disco persistente.`),{status:409});
+  porRegistro.get(String(doc.inscripcion_id))?.push({tipo:doc.tipo,destino});
+ }
+ for(const ficha of fichas){
+  const docs=porRegistro.get(String(ficha.id))||[];
+  if(!docs.length||docs.length>7||docs.length!==Number(ficha.documentos_count))
+   throw Object.assign(new Error('Los documentos cambiaron desde la consulta. Vuelve a consultar antes de descargar.'),{status:409});
+ }
+ return porRegistro;
+}
+async function agregarZip(zip,res,ruta,contenido){
+ await new Promise((resolve,reject)=>{
+  const done=entry=>{if(entry.name!==ruta)return;cleanup();resolve();};
+  const fail=error=>{cleanup();reject(error);};
+  const closed=()=>{if(!res.writableEnded)fail(new Error('Descarga interrumpida'));};
+  const cleanup=()=>{zip.off('entry',done);zip.off('error',fail);res.off('close',closed);};
+  zip.on('entry',done);zip.once('error',fail);res.once('close',closed);
+  zip.append(contenido,{name:ruta});
+ });
+}
 router.get('/reportes/fichas/previa',async(req,res,next)=>{
  const parsed=rangoFichas.safeParse(req.query);
  if(!parsed.success)return res.status(400).json({error:'Indica un rango válido de fecha y hora.'});
@@ -416,43 +494,54 @@ router.get('/reportes/fichas/previa',async(req,res,next)=>{
   const fotos=await estadoFotos(reporte.items);
   res.set('Cache-Control','private, no-store').json({
    encontrados:reporte.items.length+reporte.duplicates.reduce((n,g)=>n+g.omitidos_ids.length,0),
-   fichas:reporte.items.length,duplicados:reporte.duplicates,revision:reporte.groups,firma:reporte.firma,
+   fichas:reporte.items.length,documentos:reporte.items.reduce((n,x)=>n+Number(x.documentos_count||0),0),duplicados:reporte.duplicates,revision:reporte.groups,firma:reporte.firma,
    ...fotos
   });
  }catch(e){next(e);}
 });
 router.post('/reportes/fichas/descargar',async(req,res,next)=>{
- const parsed=rangoFichasBase.extend({firma:z.string().regex(/^[0-9a-f]{64}$/),decisiones:z.record(z.union([z.literal('todos'),z.string().regex(/^\d+$/)])).default({})}).strict().refine(v=>new Date(v.desde)<=new Date(v.hasta)).safeParse(req.body);
+ const parsed=rangoFichasBase.extend({firma:z.string().regex(/^[0-9a-f]{64}$/),decisiones:z.record(z.union([z.literal('todos'),z.string().regex(/^\d+$/)])).default({})}).strict().refine(rangoValido).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:'Rango o revisión de coincidencias inválidos.'});
  try{
   const reporte=await consultarFichas(parsed.data);
   if(reporte.firma!==parsed.data.firma)return res.status(409).json({error:'Los registros cambiaron desde la consulta. Vuelve a consultar el rango antes de descargar.'});
   const fichas=resolver(reporte,parsed.data.decisiones);
-  if(!fichas.length)return res.status(404).json({error:'No hay fichas curriculares para este rango.'});
+  const documentadas=parsed.data.documentadas==='true';
+  if(!fichas.length)return res.status(404).json({error:documentadas?'No hay registros con documentación PDF cargada.':'No hay fichas curriculares para este rango.'});
   const fotos=await estadoFotos(fichas);
   if(fotos.fotos_no_disponibles)return res.status(409).json({error:`Hay ${fotos.fotos_no_disponibles} fotografía(s) registradas cuyos archivos no están disponibles en este servidor. Genera el reporte donde está montado el disco de fotografías o restaura esos archivos.`});
   fichas.sort((a,b)=>Number(a.distrito_numero)-Number(b.distrito_numero)||String(a.seccion_electoral).localeCompare(String(b.seccion_electoral),'es',{numeric:true})||a.nombre_completo.localeCompare(b.nombre_completo,'es'));
+  let documentos=null,layout=null;
+  if(documentadas){
+   documentos=await prepararDocumentos(fichas);
+   const rows=await consultarDatosLayout(fichas.map(f=>String(f.id)));
+   if(rows.length!==fichas.length)return res.status(409).json({error:'Los registros cambiaron desde la consulta. Vuelve a consultar.'});
+   const orden=new Map(fichas.map((f,index)=>[String(f.id),index]));
+   rows.sort((a,b)=>orden.get(String(a.id))-orden.get(String(b.id)));
+   const book=crearLibroLayout(rows,{normalizar:true});
+   agregarRevisionGrafias(book,fichas);
+   layout=Buffer.from(await book.xlsx.writeBuffer());
+  }
   const zip=new ZipArchive({zlib:{level:6}});
   zip.on('error',e=>res.destroy(e));
   res.on('close',()=>{if(!res.writableEnded)zip.abort();});
   res.set({'Content-Type':'application/zip','Content-Disposition':`attachment; filename="fichas-curriculares-${new Date().toISOString().slice(0,10)}.zip"`,'Cache-Control':'private, no-store','X-Fichas-Total':String(fichas.length)});
   zip.pipe(res);
+  if(documentadas)await agregarZip(zip,res,'LayoutCotRefuerzo.xlsx',layout);
   for(const ficha of fichas){
    const distrito=`Distrito_${String(ficha.distrito_numero).padStart(2,'0')}_${filename(ficha.cabecera)}`;
    const seccion=`Seccion_${filename(ficha.seccion_electoral||'Sin dato')}`;
-   const ruta=`${distrito}/${seccion}/Ficha curricular - ${filename(ficha.nombre_completo)} - ${ficha.id}.pdf`;
-   const pdf=await renderPDF(ficha);
+   const carpeta=`${distrito}/${seccion}/${filename(ficha.nombre_completo)} - ${ficha.id}`;
+   const ruta=documentadas?`${carpeta}/Ficha curricular - ${filename(ficha.nombre_completo)}.pdf`:`${distrito}/${seccion}/Ficha curricular - ${filename(ficha.nombre_completo)} - ${ficha.id}.pdf`;
+   const pdf=await renderPDF(ficha,{incluirCargo:documentadas});
    if(res.destroyed)break;
-   await new Promise((resolve,reject)=>{
-    const done=entry=>{if(entry.name!==ruta)return;cleanup();resolve();};
-    const fail=error=>{cleanup();reject(error);};
-    const closed=()=>{if(!res.writableEnded)fail(new Error('Descarga interrumpida'));};
-    const cleanup=()=>{zip.off('entry',done);zip.off('error',fail);res.off('close',closed);};
-    zip.on('entry',done);zip.once('error',fail);res.once('close',closed);
-    zip.append(pdf,{name:ruta});
-   });
+   await agregarZip(zip,res,ruta,pdf);
+   if(documentadas)for(const doc of documentos.get(String(ficha.id))){
+    const nombre=NOMBRES_DOCUMENTOS[doc.tipo];
+    await agregarZip(zip,res,`${carpeta}/Documentos/${nombre}.pdf`,createReadStream(doc.destino));
+   }
   }
   if(!res.destroyed)await zip.finalize();
- }catch(e){if(res.headersSent)res.destroy(e);else next(e);}
+ }catch(e){if(res.headersSent)res.destroy(e);else if(e.code==='BANK_DECRYPT')res.status(503).json({error:e.message});else if(e.status===409)res.status(409).json({error:e.message});else next(e);}
 });
 module.exports=router;

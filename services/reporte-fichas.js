@@ -135,7 +135,7 @@ function drawCourses(doc,y,value){
   first=false;
  }while(index<words.length);
 }
-async function renderPDF(r){
+async function renderPDF(r,{incluirCargo=false}={}){
  const [logo,lema,photo]=await Promise.all([
   fs.readFile(path.join(assets,'ficha-morena.jpeg')),
   fs.readFile(path.join(assets,'ficha-morena-lema.png')),
@@ -152,6 +152,7 @@ async function renderPDF(r){
  const x=150,w=426;doc.rect(x,135,w,22).fill('#f1efed').stroke('#555555');doc.fillColor('#303030').font('NotoBold').fontSize(10).text('NOMBRE COMPLETO',x,141,{width:w,align:'center'});
  [ ['NOMBRE','APELLIDO 1','APELLIDO 2'],[r.nombre,r.apellido_paterno,r.apellido_materno] ].forEach((row,ri)=>{let cx=x;row.forEach(v=>{doc.rect(cx,157+ri*36,142,36).stroke('#555555');doc.fillColor(ri?'#202020':'#691C32').font(ri?'Noto':'NotoBold').fontSize(ri?9:8).text(clean(v),cx+4,169+ri*36,{width:134,height:25,align:'center',ellipsis:true});cx+=142;});});
  let y=255;
+ if(incluirCargo)y=drawTable(doc,y,'CARGO EN EL PARTIDO',['CARGO','ÁREA DE ADSCRIPCIÓN','FECHA DE INGRESO'],[['','','']],[180,180,180]);
  const experiencias=r.sin_experiencia_laboral?[['Sin experiencia laboral','','']]:r.experiencias.map(e=>[e.puesto,e.institucion,`${mmYY(e.periodo_inicio)}${e.periodo_fin?` — ${mmYY(e.periodo_fin)}`:''}`]);
  y=drawTable(doc,y,'EXPERIENCIA LABORAL',['PUESTO','INSTITUCIÓN','PERIODO (mes/año)'],experiencias.length?experiencias:[['','','']],[180,180,180]);
  y=drawTable(doc,y,'FORMACIÓN ACADÉMICA',['NIVEL MÁXIMO DE ESTUDIOS','ESTATUS'],[[r.nivel_estudios,r.estatus_estudios]],[345,195]);
@@ -159,4 +160,4 @@ async function renderPDF(r){
  drawCourses(doc,y,r.cursos);
  doc.end();return finished;
 }
-module.exports={preparar,resolver,renderPDF,filename,key,title,fotoDisponible};
+module.exports={preparar,resolver,renderPDF,filename,key,title,normalizar,fotoDisponible};
