@@ -17,7 +17,7 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
  const panes=['confirmCodigoPane','confirmIdentidadPane','confirmFichaPane'];
  function message(value,error=false){const box=el('confirmMessage');box.textContent=value;box.classList.toggle('hidden',!value);box.classList.toggle('is-error',error);if(value)box.scrollIntoView({block:'nearest'});}
  function step(n){panes.forEach((id,i)=>el(id).classList.toggle('hidden',i!==n));[1,2,3].forEach(v=>{const item=el(`confirmStep${v}`),active=v===n+1;item.classList.toggle('active',active);if(active)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');});el('confirmSteps').classList.remove('hidden');el('confirmSuccessPane').classList.add('hidden');el('confirmPreviewPane').classList.add('hidden');el('confirmRevisar').setAttribute('aria-expanded','false');message('');}
- async function request(url,opts={}){const res=await fetch(url,{credentials:'same-origin',cache:'no-store',...opts});const data=await res.json().catch(()=>({}));if(!res.ok){const error=Error(data.error||'No se pudo completar la solicitud.');error.status=res.status;throw error;}return data;}
+ async function request(url,opts={}){const res=await fetch(url,{credentials:'same-origin',cache:'no-store',...opts});const data=await res.json().catch(()=>({}));if(!res.ok){const error=Error(data.error||'No se pudo completar la solicitud.');error.status=res.status;error.opciones=data.opciones;throw error;}return data;}
  async function json(url,body,method='POST'){return request(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
  function loading(button,on,label='Procesando...'){
   if(on){button.dataset.original=button.textContent;button.disabled=true;button.setAttribute('aria-busy','true');button.replaceChildren();const spinner=document.createElement('span');spinner.className='loader';spinner.setAttribute('aria-hidden','true');button.append(spinner,document.createTextNode(' '+label));}
@@ -210,7 +210,20 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
   if(!identidad.seccion_electoral&&!identidad.curp){message('Escribe tu CURP o tu sección electoral para localizar el registro.',true);e.target.elements.curp.focus();return;}
   busy=true;const button=e.target.querySelector('button[type=submit]');loading(button,true);
   try{await json('/api/confirmacion/identificar',{codigo_invitacion:codigo,...identidad});await loadFicha();}
-  catch(err){message(err.status===409?'No encontramos un registro único con esos datos. Revísalos o utiliza «Registrarme desde cero» si tu código está vigente.':err.message,true);}finally{busy=false;loading(button,false);}
+  catch(err){
+   if(err.status===409&&Array.isArray(err.opciones)&&err.opciones.length>1&&typeof Swal!=='undefined'){
+    const fecha=new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'short',timeZone:'America/Mexico_City'});
+    const inputOptions=Object.fromEntries(err.opciones.map((opcion,index)=>[opcion.id,
+     `Ficha ${index+1} · ${fecha.format(new Date(opcion.fecha))}${opcion.tiene_foto?' · Con fotografía':''}`]));
+    const seleccion=await Swal.fire({title:'Encontramos varias fichas',text:'Elige la ficha que deseas actualizar. Las demás se conservarán.',
+     input:'radio',inputOptions,inputValidator:value=>value?undefined:'Selecciona una ficha para continuar.',
+     showCancelButton:true,confirmButtonText:'Abrir ficha',cancelButtonText:'Cancelar',confirmButtonColor:'#691C32',cancelButtonColor:'#6B7280'});
+    if(seleccion.isConfirmed){
+     try{await json('/api/confirmacion/identificar',{codigo_invitacion:codigo,...identidad,inscripcion_id:seleccion.value});await loadFicha();}
+     catch(retryError){message(retryError.message,true);}
+    }
+   }else message(Array.isArray(err.opciones)?err.message:err.status===409?'No encontramos un registro único con esos datos. Revísalos o utiliza «Registrarme desde cero» si tu código está vigente.':err.message,true);
+  }finally{busy=false;loading(button,false);}
  });
  el('confirmNuevo').addEventListener('click',async()=>{if(busy||!permiteNuevo)return;busy=true;loading(el('confirmNuevo'),true,'Preparando...');
   try{await cargarDistritos();registro=null;configurarModo(true);

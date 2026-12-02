@@ -318,7 +318,9 @@ router.get('/reportes/inscripciones.xlsx',async(req,res,next)=>{
    return res.status(400).json({error:'Responsable no válido'});
   const filtro=responsable?.trim()||null;
   const [summary,detail]=await Promise.all([
-   pool.query(`SELECT min(btrim(i.invitador_nombre)) AS nombre,count(s.id)::int AS registros
+   pool.query(`SELECT min(btrim(i.invitador_nombre)) AS nombre,count(s.id)::int AS registros,
+    count(s.id) FILTER (WHERE s.version_captura IS NULL)::int AS sin_identificador,
+    count(s.id) FILTER (WHERE s.version_captura IS NOT NULL)::int AS con_identificador
     FROM invitaciones i LEFT JOIN inscripciones s ON s.invitacion_id=i.id AND s.eliminado_en IS NULL
     WHERE (i.eliminado_en IS NULL OR s.id IS NOT NULL)
       AND ($1::text IS NULL OR lower(btrim(i.invitador_nombre))=lower($1))
@@ -337,12 +339,12 @@ router.get('/reportes/inscripciones.xlsx',async(req,res,next)=>{
   if(filtro&&!summary.rows.length)return res.status(404).json({error:'Responsable no encontrado'});
   const book=new ExcelJS.Workbook();book.creator='PROPUESTA COTS';
   const resumen=book.addWorksheet('Resumen');
-  resumen.columns=[{width:38},{width:20}];
-  resumen.mergeCells('A1:B1');resumen.getCell('A1').value=filtro?`Inscripciones de ${summary.rows[0].nombre}`:'Reporte general de inscripciones';
+  resumen.columns=[{width:38},{width:20},{width:28},{width:28}];
+  resumen.mergeCells('A1:D1');resumen.getCell('A1').value=filtro?`Inscripciones de ${summary.rows[0].nombre}`:'Reporte general de inscripciones';
   resumen.getCell('A1').font={bold:true,size:16,color:{argb:'FF6A1C32'}};
   resumen.getCell('A2').value='Total de registros';resumen.getCell('B2').value=detail.rows.length;
-  resumen.addRow([]);resumen.addRow(['Responsable','Registros']);
-  for(const x of summary.rows)resumen.addRow([x.nombre,x.registros]);
+  resumen.addRow([]);resumen.addRow(['Responsable','Registros','Sin identificador de captura','Con identificador de captura']);
+  for(const x of summary.rows)resumen.addRow([x.nombre,x.registros,x.sin_identificador,x.con_identificador]);
   const detalle=book.addWorksheet('Inscripciones',{views:[{state:'frozen',ySplit:1}]});
   detalle.columns=[
    ['Nombre(s)',24],['Apellido paterno',24],['Apellido materno',24],['CURP',22],

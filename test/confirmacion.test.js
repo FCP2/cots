@@ -35,6 +35,11 @@ test('identificar usa código, sección y una coincidencia única sin insertar i
   pool.query=async(sql)=>sql.includes('FROM invitaciones')?{rows:[{id:13}]}:{rows:[{id:50,nombre:'Ma. José',apellido_paterno:'García',apellido_materno:'López',seccion_electoral:'1234'},{id:52,nombre:'Ma. José',apellido_paterno:'García',apellido_materno:'López',seccion_electoral:'1234'}]};
   const ambiguous=response();await handler('post','/identificar')({body:{codigo_invitacion:'ABCD-1234-ABCD-1234',nombre:'Ma. Jose',apellido_paterno:'Garcia',apellido_materno:'Lopez',seccion_electoral:'1234'}},ambiguous.res,e=>{error=e;});
   assert.ifError(error);assert.equal(ambiguous.state.status,409);
+  assert.deepEqual(ambiguous.state.body.opciones.map(x=>x.id),['50','52']);
+  const chosen=response();await handler('post','/identificar')({body:{codigo_invitacion:'ABCD-1234-ABCD-1234',nombre:'Ma. Jose',apellido_paterno:'Garcia',apellido_materno:'Lopez',seccion_electoral:'1234',inscripcion_id:'52'}},chosen.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(chosen.state.body.ok,true);assert.equal(chosen.state.cookie.name,'cots_confirm');
+  const wrong=response();await handler('post','/identificar')({body:{codigo_invitacion:'ABCD-1234-ABCD-1234',nombre:'Ma. Jose',apellido_paterno:'Garcia',apellido_materno:'Lopez',seccion_electoral:'1234',inscripcion_id:'999'}},wrong.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(wrong.state.status,409);
  }finally{pool.query=original;}
 });
 

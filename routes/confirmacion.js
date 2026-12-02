@@ -15,7 +15,7 @@ const COOKIE='cots_confirm';
 const COOKIE_OPTIONS={httpOnly:true,secure:process.env.NODE_ENV==='production'||(process.env.COOKIE_SECURE==='true'&&/^https:\/\//.test(process.env.APP_URL||'')),sameSite:'strict',path:'/api/confirmacion'};
 const CODIGO=z.string().trim().regex(/^[0-9A-F]{4}(?:-[0-9A-F]{4}){3}$/i).transform(s=>s.toUpperCase());
 const TEXT=z.string().trim().min(1).max(100);
-const IDENTIFICAR=z.object({codigo_invitacion:CODIGO,nombre:TEXT,apellido_paterno:TEXT,apellido_materno:z.string().trim().max(100).default(''),curp:z.string().trim().toUpperCase().regex(/^(?:|[A-Z0-9]{18})$/).default(''),seccion_electoral:z.string().trim().regex(/^(?:\d{4})?$/).default('')}).strict().refine(v=>Boolean(v.curp||v.seccion_electoral));
+const IDENTIFICAR=z.object({codigo_invitacion:CODIGO,nombre:TEXT,apellido_paterno:TEXT,apellido_materno:z.string().trim().max(100).default(''),curp:z.string().trim().toUpperCase().regex(/^(?:|[A-Z0-9]{18})$/).default(''),seccion_electoral:z.string().trim().regex(/^(?:\d{4})?$/).default(''),inscripcion_id:z.string().regex(/^\d+$/).optional()}).strict().refine(v=>Boolean(v.curp||v.seccion_electoral));
 const MES=z.string().regex(/^\d{4}-(?:0[1-9]|1[0-2])$/);
 const EXPERIENCIA=z.object({puesto:z.string().trim().min(1).max(150),institucion:z.string().trim().min(1).max(150),periodo_inicio:MES,periodo_fin:MES.nullable()}).strict().refine(v=>!v.periodo_fin||v.periodo_fin>=v.periodo_inicio);
 const FICHA=z.object({nivel_estudios:z.enum(['primaria','secundaria','preparatoria','bachillerato','licenciatura','maestría','doctorado','otro']),otro_nivel:z.string().trim().max(100).default(''),estatus_estudios:z.enum(['inconcluso','concluido','titulado']),cursos:z.string().trim().max(5000).default(''),sin_experiencia_laboral:z.boolean().default(false),experiencias:z.array(EXPERIENCIA).max(5)}).strict()
@@ -143,20 +143,27 @@ router.post('/identificar',limit({max:8,windowMs:900000}),async(req,res,next)=>{
   const inv=await invitacion(p.data.codigo_invitacion);
   if(!inv)return res.status(403).json({error:CODIGO_INVALIDO});
   // El código acota la búsqueda. Nunca se elige automáticamente entre dos coincidencias.
-  const {rows}=await pool.query(`SELECT id,nombre,apellido_paterno,apellido_materno,seccion_electoral,curp
+  const {rows}=await pool.query(`SELECT id,nombre,apellido_paterno,apellido_materno,seccion_electoral,curp,creado_en,
+    EXISTS(SELECT 1 FROM fichas_curriculares f WHERE f.inscripcion_id=inscripciones.id AND f.foto_archivo IS NOT NULL) AS tiene_foto
    FROM inscripciones WHERE invitacion_id=$1 AND eliminado_en IS NULL
     AND version_captura IS NOT NULL
-    AND (($2 <> '' AND curp=$2) OR ($3 <> '' AND seccion_electoral=$3))`,
+    AND (($2 <> '' AND curp=$2) OR ($3 <> '' AND seccion_electoral=$3))
+   ORDER BY creado_en DESC,id DESC`,
    [inv.id,p.data.curp,p.data.seccion_electoral]);
   const match=rows.filter(r=>keyName(r.nombre)===keyName(p.data.nombre)
    &&keyName(r.apellido_paterno)===keyName(p.data.apellido_paterno)
    &&keyName(r.apellido_materno)===keyName(p.data.apellido_materno)
    &&(!p.data.curp||r.curp===p.data.curp)
    &&(!p.data.seccion_electoral||r.seccion_electoral===p.data.seccion_electoral));
-  if(match.length!==1)return res.status(409).json({error:FALLA});
+  if(match.length>1&&!p.data.inscripcion_id)return res.status(409).json({
+   error:'Hay varias fichas con esos datos. Elige la que quieres actualizar.',
+   opciones:match.map(r=>({id:String(r.id),fecha:r.creado_en,tiene_foto:r.tiene_foto}))
+  });
+  const elegido=p.data.inscripcion_id?match.find(r=>String(r.id)===p.data.inscripcion_id):match[0];
+  if(!elegido||(!p.data.inscripcion_id&&match.length!==1))return res.status(409).json({error:FALLA});
   const raw=token();
   await pool.query(`INSERT INTO sesiones_confirmacion(token_hash,inscripcion_id,vence_en)
-   VALUES($1,$2,now()+interval '2 hours')`,[hashToken(raw),match[0].id]);
+   VALUES($1,$2,now()+interval '2 hours')`,[hashToken(raw),elegido.id]);
   res.cookie(COOKIE,raw,{...COOKIE_OPTIONS,maxAge:7200000});
   res.set('Cache-Control','no-store').json({ok:true});
  }catch(e){next(e);}
