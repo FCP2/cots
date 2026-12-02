@@ -411,15 +411,36 @@ router.get('/reportes/inscripciones.xlsx',async(req,res,next)=>{
  }catch(e){next(e);}
 });
 const rangoFichasBase=z.object({desde:z.string().datetime({offset:true}).optional(),hasta:z.string().datetime({offset:true}).optional(),documentadas:z.literal('true').optional()}).strict();
-const rangoValido=v=>v.documentadas==='true'||Boolean(v.desde&&v.hasta&&new Date(v.desde)<=new Date(v.hasta));
+const rangoValido=v=>Boolean(v.desde&&v.hasta&&(v.documentadas==='true'?new Date(v.desde)<new Date(v.hasta):new Date(v.desde)<=new Date(v.hasta)));
 const rangoFichas=rangoFichasBase.refine(rangoValido);
+async function ultimoCorteDocumentos(){
+ const {rows}=await pool.query(`SELECT detalle,creado_en FROM auditoria
+  WHERE accion='REPORTE_FICHAS_CORTE' ORDER BY creado_en DESC,id DESC LIMIT 1`);
+ return rows[0]||null;
+}
+async function validarCortePosterior(rango){
+ if(rango.documentadas!=='true')return null;
+ const ultimo=await ultimoCorteDocumentos();
+ if(ultimo?.detalle?.hasta&&new Date(rango.desde)<new Date(ultimo.detalle.hasta))
+  return 'El inicio del corte debe ser igual o posterior al fin del último corte completado.';
+ return null;
+}
+router.get('/reportes/fichas/ultimo-corte',async(req,res,next)=>{
+ try{res.set('Cache-Control','private, no-store').json({ultimo:await ultimoCorteDocumentos()});}
+ catch(e){next(e);}
+});
 async function consultarFichas(rango){
  const rows=[];
  let cursorFecha=null,cursorId=null;
  const documentadas=rango.documentadas==='true';
+ const origenDocumentos=documentadas?`JOIN (
+   SELECT inscripcion_id FROM documentos_inscripcion
+   GROUP BY inscripcion_id
+   HAVING max(actualizado_en) >= $1::timestamptz AND max(actualizado_en) < $2::timestamptz
+  ) primer_doc ON primer_doc.inscripcion_id=s.id`:'';
  const filtro=documentadas
-  ?`AND s.version_captura IS NOT NULL AND EXISTS (SELECT 1 FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id)
-    AND ($1::timestamptz IS NULL OR (s.creado_en,s.id)<($1::timestamptz,$2::bigint))`
+  ?`AND s.version_captura IS NOT NULL
+    AND ($3::timestamptz IS NULL OR (s.creado_en,s.id)<($3::timestamptz,$4::bigint))`
   :`AND s.creado_en >= $1::timestamptz AND s.creado_en <= $2::timestamptz
     AND ($3::timestamptz IS NULL OR (s.creado_en,s.id)<($3::timestamptz,$4::bigint))`;
  while(true){
@@ -431,10 +452,10 @@ async function consultarFichas(rango){
   COALESCE((SELECT json_agg(json_build_object('puesto',e.puesto,'institucion',e.institucion,
    'periodo_inicio',e.periodo_inicio,'periodo_fin',e.periodo_fin) ORDER BY e.orden)
    FROM experiencias_laborales e WHERE e.inscripcion_id=s.id),'[]'::json) AS experiencias
-  FROM inscripciones s JOIN fichas_curriculares f ON f.inscripcion_id=s.id
+  FROM inscripciones s ${origenDocumentos} JOIN fichas_curriculares f ON f.inscripcion_id=s.id
   JOIN distritos_federales d ON d.numero=s.distrito_numero
   WHERE s.eliminado_en IS NULL ${filtro}
-  ORDER BY s.creado_en DESC,s.id DESC LIMIT 250`,documentadas?[cursorFecha,cursorId]:[rango.desde,rango.hasta,cursorFecha,cursorId]);
+  ORDER BY s.creado_en DESC,s.id DESC LIMIT 250`,[rango.desde,rango.hasta,cursorFecha,cursorId]);
  rows.push(...pagina.rows);
  if(pagina.rows.length<250)break;
  const ultimo=pagina.rows.at(-1);cursorFecha=ultimo.creado_en;cursorId=ultimo.id;
@@ -490,6 +511,8 @@ router.get('/reportes/fichas/previa',async(req,res,next)=>{
  const parsed=rangoFichas.safeParse(req.query);
  if(!parsed.success)return res.status(400).json({error:'Indica un rango válido de fecha y hora.'});
  try{
+  const conflicto=await validarCortePosterior(parsed.data);
+  if(conflicto)return res.status(409).json({error:conflicto});
   const reporte=await consultarFichas(parsed.data);
   const fotos=await estadoFotos(reporte.items);
   res.set('Cache-Control','private, no-store').json({
@@ -503,6 +526,8 @@ router.post('/reportes/fichas/descargar',async(req,res,next)=>{
  const parsed=rangoFichasBase.extend({firma:z.string().regex(/^[0-9a-f]{64}$/),decisiones:z.record(z.union([z.literal('todos'),z.string().regex(/^\d+$/)])).default({})}).strict().refine(rangoValido).safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:'Rango o revisión de coincidencias inválidos.'});
  try{
+  const conflicto=await validarCortePosterior(parsed.data);
+  if(conflicto)return res.status(409).json({error:conflicto});
   const reporte=await consultarFichas(parsed.data);
   if(reporte.firma!==parsed.data.firma)return res.status(409).json({error:'Los registros cambiaron desde la consulta. Vuelve a consultar el rango antes de descargar.'});
   const fichas=resolver(reporte,parsed.data.decisiones);
@@ -525,6 +550,13 @@ router.post('/reportes/fichas/descargar',async(req,res,next)=>{
   const zip=new ZipArchive({zlib:{level:6}});
   zip.on('error',e=>res.destroy(e));
   res.on('close',()=>{if(!res.writableEnded)zip.abort();});
+  if(documentadas)res.once('finish',()=>{
+   pool.query(`INSERT INTO auditoria(usuario_id,accion,entidad,entidad_id,detalle)
+    VALUES($1,'REPORTE_FICHAS_CORTE','reportes',NULL,
+     jsonb_build_object('desde',$2::text,'hasta',$3::text,'registros',$4::int,'documentos',$5::int))`,
+    [req.usuario?.id||null,parsed.data.desde,parsed.data.hasta,fichas.length,
+     fichas.reduce((n,f)=>n+Number(f.documentos_count||0),0)]).catch(error=>console.error('No se guardó el último corte:',error));
+  });
   res.set({'Content-Type':'application/zip','Content-Disposition':`attachment; filename="fichas-curriculares-${new Date().toISOString().slice(0,10)}.zip"`,'Cache-Control':'private, no-store','X-Fichas-Total':String(fichas.length)});
   zip.pipe(res);
   if(documentadas)await agregarZip(zip,res,'LayoutCotRefuerzo.xlsx',layout);

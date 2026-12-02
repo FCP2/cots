@@ -333,11 +333,14 @@
   </section>
   <section id="panelFichas" class="hidden space-y-5" hidden aria-labelledby="tituloReporteFichas">
    <div class="card"><h3 id="tituloReporteFichas" class="font-extrabold text-lg text-guinda">Reporte general de fichas curriculares con documentación</h3>
-    <p class="text-sm text-slate-600 mt-1">Consulta todos los registros con al menos un PDF cargado. El ZIP incluye LayoutCotRefuerzo.xlsx en la raíz y, por distrito y sección, una carpeta por registro con su ficha curricular y una subcarpeta de documentos. Los nombres se presentan con mayúsculas y minúsculas normalizadas, conservando los acentos capturados. Si hay grafías parecidas, el Excel agrega una hoja para revisarlas sin alterar los datos originales.</p>
+    <p class="text-sm text-slate-600 mt-1">Selecciona el horario del corte según la última carga o actualización de PDF de cada registro. Si sus documentos cambian después de un corte, volverá a aparecer en el siguiente con sus archivos vigentes. El ZIP incluye LayoutCotRefuerzo.xlsx en la raíz y, por distrito y sección, una carpeta por registro con su ficha curricular y una subcarpeta de documentos. Los nombres se normalizan sin cambiar la ortografía capturada; las grafías parecidas se señalan en una hoja de revisión.</p>
     <form id="reporteFichasForm" class="report-fichas-form mt-4" aria-labelledby="tituloReporteFichas">
+     <label><span class="label">Desde · fecha y hora</span><input id="fichasDesde" name="desde" type="datetime-local" class="field" required></label>
+     <label><span class="label">Hasta · fecha y hora</span><input id="fichasHasta" name="hasta" type="datetime-local" class="field" required></label>
      <button id="consultarFichas" class="btn-primary" type="submit">Consultar registros con documentos</button>
     </form>
-    <p class="text-xs text-slate-500 mt-3">La consulta abarca todos los registros activos con identificador de captura y de uno a siete documentos PDF. Se procesan por bloques.</p>
+    <p class="text-xs text-slate-500 mt-3">Las horas usan la zona horaria de este dispositivo. El inicio se incluye y el fin se excluye. Usa el fin de un corte como inicio del siguiente para no repetir registros. Solo entran registros activos con identificador de captura y de uno a siete PDF.</p>
+    <p id="fichasUltimoCorte" class="text-sm text-slate-600 mt-3" role="status">Consultando último corte…</p>
    </div>
    <div id="fichasResultado" class="card hidden" aria-live="polite">
     <h4 class="font-extrabold text-guinda">Resultado de la consulta</h4><p id="fichasResumen" class="mt-2 text-sm"></p><p id="fichasFotosAviso" class="hidden mt-3 rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950" role="alert"></p>
@@ -358,6 +361,6 @@
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261202-fichas-documentadas"></script>
+<script defer src="/js/app.js?v=20261202-cortes-documentos"></script>
 <script defer src="/js/confirmacion.js?v=20261202-fichas-coincidentes"></script>
 </body></html>

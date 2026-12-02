@@ -15,7 +15,7 @@ const ficha={id:'51',nombre:'MARÍA',apellido_paterno:'PÉREZ',apellido_materno:
  rfc:null,homoclave:null,telefono:'5512345678',distrito_numero:17,cabecera:'NEZAHUALCÓYOTL',seccion_electoral:'0042',
  creado_en:'2026-11-27T12:00:00Z',nivel_estudios:'LICENCIATURA',estatus_estudios:'TITULADO',cursos:'',
  sin_experiencia_laboral:true,foto_archivo:null,experiencias:[],documentos_count:1,documentos_actualizados_en:'2026-12-02T12:00:00Z'};
-const filtro={documentadas:'true'};
+const filtro={documentadas:'true',desde:'2026-12-02T00:00:00.000Z',hasta:'2026-12-03T00:00:00.000Z'};
 
 test('ZIP documentado incluye layout raíz, ficha y PDF en carpeta personal',async()=>{
  const previous=process.env.PHOTO_STORAGE_DIR,original=pool.query;
@@ -37,8 +37,11 @@ test('ZIP documentado incluye layout raíz, ficha y PDF en carpeta personal',asy
  try{
   await handler('get','/reportes/fichas/previa')({query:filtro},{set(){return this;},json(value){previa=value;}},e=>{error=e;});
   assert.ifError(error);assert.equal(previa.fichas,1);assert.equal(previa.documentos,1);
-  assert.match(queries[0].sql,/EXISTS \(SELECT 1 FROM documentos_inscripcion/);
-  assert.doesNotMatch(queries[0].sql,/s\.creado_en >=/);
+  const consulta=queries.find(q=>q.sql.includes('FROM inscripciones s'));
+  assert.match(consulta.sql,/HAVING max\(actualizado_en\) >= \$1::timestamptz AND max\(actualizado_en\) < \$2::timestamptz/);
+  assert.match(consulta.sql,/s\.eliminado_en IS NULL/);
+  assert.doesNotMatch(consulta.sql,/s\.creado_en >=/);
+  assert.deepEqual(consulta.params,[filtro.desde,filtro.hasta,null,null]);
   await handler('post','/reportes/fichas/descargar')({body:{...filtro,firma:previa.firma,decisiones:{}}},res,e=>{error=e;});
   assert.ifError(error);assert.equal(headers['Content-Type'],'application/zip');
   const zip=Buffer.concat(chunks);
@@ -52,6 +55,8 @@ test('ZIP documentado incluye layout raíz, ficha y PDF en carpeta personal',asy
   assert.equal(excel.getWorksheet('LayoutCotRefuerzo').getCell('D2').value,'María');
   assert.equal(excel.getWorksheet('LayoutCotRefuerzo').rowCount,2);
   assert.deepEqual(await contenido.file('Distrito_17_NEZAHUALCÓYOTL/Seccion_0042/María Pérez López - 51/Documentos/INE frontal.pdf').async('nodebuffer'),pdf);
+  const corte=queries.find(q=>q.sql.includes('INSERT INTO auditoria'));
+  assert.deepEqual(corte.params.slice(1,3),[filtro.desde,filtro.hasta]);
  }finally{
   pool.query=original;
   if(previous===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=previous;
@@ -78,4 +83,19 @@ test('si falta un PDF del disco, no entrega un ZIP incompleto',async()=>{
   if(previous===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=previous;
   await fs.rm(dir,{recursive:true,force:true});
  }
+});
+
+test('el siguiente corte comienza al terminar el último y rechaza rangos superpuestos',async()=>{
+ const original=pool.query,calls=[];
+ pool.query=async(sql,params)=>{calls.push({sql,params});return {rows:[{detalle:{desde:'2026-12-01T00:00:00.000Z',hasta:'2026-12-02T12:00:00.000Z',registros:51,documentos:300}}]};};
+ let status=200,body,error;
+ try{
+  await handler('get','/reportes/fichas/previa')({query:{...filtro,desde:'2026-12-02T11:59:59.000Z'}},
+   {status(n){status=n;return this;},json(v){body=v;}},e=>{error=e;});
+  assert.ifError(error);assert.equal(status,409);assert.match(body.error,/último corte/);
+  assert.equal(calls.some(q=>q.sql.includes('FROM inscripciones s')),false);
+  await handler('get','/reportes/fichas/ultimo-corte')({},
+   {set(){return this;},json(v){body=v;}},e=>{error=e;});
+  assert.ifError(error);assert.equal(body.ultimo.detalle.registros,51);
+ }finally{pool.query=original;}
 });

@@ -275,6 +275,7 @@ function mostrarPanel(id){
   if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
  });
  ajustarPaneles();
+ if(id==='panelFichas')cargarUltimoCorte(!ultimoCorteCargado).catch(err=>{$('fichasUltimoCorte').textContent=`No se pudo consultar el último corte: ${err.message}`;});
 }
 document.querySelectorAll('.panel-tab').forEach(b=>b.addEventListener('click',()=>mostrarPanel(b.dataset.panel)));
 $('salir').addEventListener('click',async()=>{
@@ -430,11 +431,25 @@ $('exportarLayoutRefuerzo').addEventListener('click',async()=>{
   document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  }catch(e){aviso(e.message,true);}finally{botonCargando(button,false);}
 });
-let filtroFichas=null,revisionFichas=[];
+let filtroFichas=null,revisionFichas=[],ultimoCorteCargado=false;
+const fechaLocal=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}T${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
+const fechaCorte=date=>new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'short'}).format(new Date(date));
+async function cargarUltimoCorte(actualizarDesde=false){
+ const {ultimo}=await api('/api/admin/reportes/fichas/ultimo-corte');
+ if(ultimo?.detalle?.hasta){
+  $('fichasUltimoCorte').textContent=`Último corte completado: ${fechaCorte(ultimo.detalle.desde)} a ${fechaCorte(ultimo.detalle.hasta)} · ${ultimo.detalle.registros} registros · ${ultimo.detalle.documentos} PDF.`;
+  if(actualizarDesde)$('fichasDesde').value=fechaLocal(new Date(ultimo.detalle.hasta));
+ }else $('fichasUltimoCorte').textContent='Todavía no hay cortes registrados. Elige el inicio de tu primer corte.';
+ ultimoCorteCargado=true;
+}
+const inicioAyer=new Date();inicioAyer.setDate(inicioAyer.getDate()-1);inicioAyer.setHours(0,0,0,0);
+$('fichasDesde').value=fechaLocal(inicioAyer);$('fichasHasta').value=fechaLocal(new Date());
 $('reporteFichasForm').addEventListener('input',()=>{filtroFichas=null;view('fichasResultado',false);});
 $('reporteFichasForm').addEventListener('submit',async e=>{
  e.preventDefault();if(!e.target.reportValidity()||$('consultarFichas').disabled)return;
- const filtro={documentadas:'true'};
+ const desde=new Date($('fichasDesde').value),hasta=new Date($('fichasHasta').value);
+ if(!Number.isFinite(+desde)||!Number.isFinite(+hasta)||desde>=hasta){aviso('El fin del corte debe ser posterior al inicio.',true);return;}
+ const filtro={documentadas:'true',desde:desde.toISOString(),hasta:hasta.toISOString()};
  botonCargando($('consultarFichas'),true,'Consultando...');
  try{
   $('fichasDescargaEstado').textContent='';
@@ -483,6 +498,7 @@ $('descargarFichas').addEventListener('click',async()=>{
   const url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download=`fichas-curriculares-${new Date().toISOString().slice(0,10)}.zip`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   estado.textContent=`ZIP listo: ${total||'las'} fichas con documentos y LayoutCotRefuerzo.xlsx.`;
+  await cargarUltimoCorte(true).catch(()=>{});
  }catch(err){estado.textContent='La descarga no terminó.';aviso(err.message,true);}finally{botonCargando(button,false);}
 });
 function celdaFicha(row,value){const td=document.createElement('td');td.textContent=value==null?'':String(value);row.append(td);}
