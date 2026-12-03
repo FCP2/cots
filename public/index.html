@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261203-revision-humana">
+  <link rel="stylesheet" href="/css/styles.css?v=20261203-busqueda-registros">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -323,6 +323,10 @@
   <div class="card"><h3 class="font-extrabold text-lg text-guinda mb-3">Seguimiento de invitaciones</h3><p class="text-sm text-slate-500 mb-3">Las acciones afectan únicamente la invitación seleccionada.</p><div id="contenedorInvitaciones" class="invitation-scroll" tabindex="0" aria-label="Tabla de invitaciones; desplázate para ver más códigos"><table class="w-full text-sm"><thead class="bg-guinda text-white"><tr><th class="p-3 text-left">Responsable</th><th class="p-3 text-left">Equipo</th><th class="p-3">Inscripciones</th><th class="p-3">Vencimiento</th><th class="p-3">Estado</th><th class="p-3">Acciones</th></tr></thead><tbody id="tablaInvitaciones"></tbody></table></div></div>
   <div class="card"><div class="flex flex-wrap justify-between gap-3 mb-3"><h3 id="tituloInscritos" class="font-extrabold text-lg text-guinda">Inscripciones recibidas</h3><button id="verTodas" class="btn-secondary" type="button">Ver todas</button></div>
    <p class="text-xs text-slate-500 mb-3">Las CURP proporcionadas aparecen parcialmente ocultas. Se muestran 20 registros por página.</p>
+   <form id="buscarInscritosForm" class="inscripciones-busqueda mb-3" role="search" aria-label="Buscar en todos los registros">
+    <label for="buscarInscritos"><span class="label">Buscar registros</span><input id="buscarInscritos" name="buscar" type="search" class="field" maxlength="100" autocomplete="off" placeholder="Nombre, CURP, sección, teléfono o responsable"></label>
+    <button class="btn-primary" type="submit">Buscar</button><button id="limpiarBusquedaInscritos" class="btn-secondary" type="button">Limpiar</button>
+   </form>
    <div id="contenedorInscritos" class="inscripciones-scroll" role="region" tabindex="0" aria-label="Tabla de inscripciones; usa los encabezados para ordenar"><table class="w-full text-sm"><thead class="bg-guinda text-white"><tr><th scope="col" data-col="nombre"><button type="button" class="ordenar-columna">Nombre <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="curp_mascarada"><button type="button" class="ordenar-columna">CURP <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="distrito_numero"><button type="button" class="ordenar-columna">Distrito <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="seccion_electoral"><button type="button" class="ordenar-columna">Sección <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="referente"><button type="button" class="ordenar-columna">Referente <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="invitador_nombre"><button type="button" class="ordenar-columna">Invitador <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="creado_en" aria-sort="descending"><button type="button" class="ordenar-columna">Fecha <span aria-hidden="true">↓</span></button></th><th scope="col">Acciones</th></tr></thead><tbody id="tablaInscritos"></tbody></table></div>
    <div class="flex flex-wrap items-center justify-between gap-3 mt-4"><p id="estadoInscritos" class="text-sm text-slate-600" role="status">Cargando registros…</p><div class="flex gap-2"><button id="inscritosAnterior" type="button" class="btn-secondary" disabled>Anterior</button><button id="inscritosSiguiente" type="button" class="btn-secondary" disabled>Siguiente</button></div></div>
   </div>
@@ -362,6 +366,6 @@
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261203-revision-humana"></script>
+<script defer src="/js/app.js?v=20261203-busqueda-registros"></script>
 <script defer src="/js/confirmacion.js?v=20261203-revision-humana"></script>
 </body></html>

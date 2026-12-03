@@ -7,6 +7,7 @@ let pendiente=null,enviando=false,revisando=false,entrando=false,entrandoRespons
 let sesionActiva=null,saliendo=false,cargandoResponsable=false,fichaAdminCargando=false,documentosAdminCargando=false,paginaResponsable=1,totalPaginasResponsable=1;
 let inscripciones=[],ordenInscritos={col:'creado_en',dir:'desc'},filtroInscritos={id:null,etiqueta:''};
 let paginaInscritos=1,totalPaginasInscritos=1,totalInscritos=0,solicitudInscritos=0;
+let temporizadorBusquedaInscritos=null;
 let responsables=[];
 function view(id,show){$(id).classList.toggle('hidden',!show);}
 function limitarVisibles(contenedor,elementos,limite){
@@ -293,7 +294,7 @@ async function cargarAdmin(filtro=null,pagina=1){
   celda(tr,x.vence_en?new Date(x.vence_en).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City'}):'—');
   const status=x.estado==='revocada'?'Revocada':x.estado==='agotada'?'Agotada':x.vence_en&&new Date(x.vence_en)<new Date()?'Vencida':'Activa';celda(tr,status);
   let actions=celda(tr,'');const group=document.createElement('div');group.className='invitation-actions';
-  group.append(botonAccion('Ver','view',()=>cargarInscritos(x.id,x.invitador_nombre)),
+  group.append(botonAccion('Ver','view',()=>{clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritos').value='';cargarInscritos(x.id,x.invitador_nombre);}),
    botonAccion('Editar','edit',()=>editarResponsable(x).catch(e=>aviso(e.message,true))));
   if(x.estado!=='revocada')group.append(botonAccion('Revocar','revoke',async()=>{
    if(!confirm('¿Revocar esta invitación? No se eliminarán registros existentes.'))return;
@@ -307,12 +308,14 @@ async function cargarAdmin(filtro=null,pagina=1){
 }
 async function cargarInscritos(id=null,etiqueta='',pagina=1){
  const solicitud=++solicitudInscritos;
+ const busqueda=$('buscarInscritos').value.trim();
  const anterior=$('inscritosAnterior'),siguiente=$('inscritosSiguiente');
  anterior.disabled=true;siguiente.disabled=true;
  $('estadoInscritos').textContent='Cargando registros…';
  try{
   const params=new URLSearchParams({pagina:String(pagina),orden:ordenInscritos.col,direccion:ordenInscritos.dir});
   if(id)params.set('invitacion_id',id);
+  if(busqueda)params.set('buscar',busqueda);
   const data=await api('/api/admin/inscripciones?'+params);
   if(solicitud!==solicitudInscritos)return;
   inscripciones=data.registros;paginaInscritos=data.pagina;totalPaginasInscritos=data.paginas;totalInscritos=data.total;
@@ -325,7 +328,7 @@ async function cargarInscritos(id=null,etiqueta='',pagina=1){
  finally{if(solicitud===solicitudInscritos){
   anterior.disabled=paginaInscritos<=1;siguiente.disabled=paginaInscritos>=totalPaginasInscritos;
   const desde=totalInscritos?(paginaInscritos-1)*20+1:0,hasta=Math.min(paginaInscritos*20,totalInscritos);
-  $('estadoInscritos').textContent=`${desde}–${hasta} de ${totalInscritos} registros · Página ${paginaInscritos} de ${totalPaginasInscritos}`;
+  $('estadoInscritos').textContent=totalInscritos?`${desde}–${hasta} de ${totalInscritos} registros · Página ${paginaInscritos} de ${totalPaginasInscritos}`:busqueda?'No se encontraron registros para esta búsqueda.':'No hay registros para mostrar.';
  }}
 }
 function renderMetricas(){
@@ -636,7 +639,7 @@ function renderInscritos(){
     revision.addEventListener('click',()=>cambiarRevision(x,revision));grupo.append(revision);
    }
    grupo.append(eliminar);acciones.append(grupo);body.append(tr);}
- if(!inscripciones.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.className='p-4 text-center text-slate-500';td.textContent='No hay inscripciones para mostrar.';tr.append(td);body.append(tr);}
+ if(!inscripciones.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.className='p-4 text-center text-slate-500';td.textContent=$('buscarInscritos').value.trim()?'No se encontraron registros con esta búsqueda.':'No hay inscripciones para mostrar.';tr.append(td);body.append(tr);}
  document.querySelectorAll('#contenedorInscritos th[data-col]').forEach(th=>{
   const active=th.dataset.col===col;
   if(active)th.setAttribute('aria-sort',dir==='asc'?'ascending':'descending');else th.removeAttribute('aria-sort');
@@ -650,7 +653,22 @@ document.querySelectorAll('#contenedorInscritos th[data-col] button').forEach(bu
  ordenInscritos={col,dir:ordenInscritos.col===col&&ordenInscritos.dir==='asc'?'desc':'asc'};
  cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1);
 }));
-$('verTodas').addEventListener('click',()=>cargarInscritos());
+$('verTodas').addEventListener('click',()=>{clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritos').value='';cargarInscritos();});
+$('buscarInscritosForm').addEventListener('submit',event=>{
+ event.preventDefault();clearTimeout(temporizadorBusquedaInscritos);
+ cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true));
+});
+$('buscarInscritos').addEventListener('input',()=>{
+ clearTimeout(temporizadorBusquedaInscritos);++solicitudInscritos;
+ $('inscritosAnterior').disabled=true;$('inscritosSiguiente').disabled=true;
+ $('estadoInscritos').textContent='Buscando registros…';
+ temporizadorBusquedaInscritos=setTimeout(()=>cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true)),350);
+});
+$('limpiarBusquedaInscritos').addEventListener('click',()=>{
+ clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritos').value='';
+ cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true));
+ $('buscarInscritos').focus();
+});
 $('inscritosAnterior').addEventListener('click',()=>cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos-1));
 $('inscritosSiguiente').addEventListener('click',()=>cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos+1));
 $('invitarForm').addEventListener('submit',async e=>{

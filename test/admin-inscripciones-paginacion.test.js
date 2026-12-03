@@ -42,3 +42,22 @@ test('inscripciones limita la página solicitada y rechaza orden no permitido',a
   assert.equal((await consultar({pagina:'0'})).code,400);
  }finally{pool.query=original;}
 });
+
+test('buscador filtra nombre sin acentos, CURP y sección sin cargar todas las filas',async()=>{
+ const original=pool.query,calls=[];
+ pool.query=async(sql,params)=>{
+  calls.push({sql,params});
+  return sql.startsWith('SELECT count(*)::int AS total')?{rows:[{total:2}]}:{rows:[{id:51,revisado:false}]};
+ };
+ try{
+  const {body,code}=await consultar({buscar:'  JOSÉ   Pérez  ',pagina:'1'});
+  assert.equal(code,200);assert.equal(body.total,2);
+  assert.deepEqual(calls[0].params,[null,['jose','perez']]);
+  assert.deepEqual(calls[1].params,[null,0,['jose','perez']]);
+  assert.match(calls[0].sql,/JOIN invitaciones i/);
+  assert.match(calls[0].sql,/translate\(lower\(concat_ws/);
+  assert.match(calls[1].sql,/LIMIT 20 OFFSET \$2/);
+  assert.equal((await consultar({buscar:'x'.repeat(101)})).code,400);
+  assert.equal((await consultar({buscar:['a','b']})).code,400);
+ }finally{pool.query=original;}
+});

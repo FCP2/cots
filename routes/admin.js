@@ -177,14 +177,17 @@ router.delete('/invitaciones/:id',async(req,res,next)=>{
 });
 router.get('/inscripciones',async(req,res,next)=>{
  try{
-  const {invitacion_id:id,pagina:paginaParam='1',orden='creado_en',direccion='desc'}=req.query;
+  const {invitacion_id:id,pagina:paginaParam='1',orden='creado_en',direccion='desc',buscar=''}=req.query;
   if(id!==undefined&&!/^\d+$/.test(String(id)))return res.status(400).json({error:'Filtro de invitación inválido'});
   if(!/^[1-9]\d{0,8}$/.test(String(paginaParam)))return res.status(400).json({error:'Página inválida'});
+  if(typeof buscar!=='string'||buscar.length>100)return res.status(400).json({error:'La búsqueda debe tener como máximo 100 caracteres.'});
   const columnas={nombre:"concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno)",curp_mascarada:'s.curp',distrito_numero:'s.distrito_numero',seccion_electoral:'s.seccion_electoral',referente:"concat_ws(' ',s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno)",invitador_nombre:'i.invitador_nombre',creado_en:'s.creado_en'};
   if(typeof orden!=='string'||typeof direccion!=='string'||!Object.hasOwn(columnas,orden)||!['asc','desc'].includes(direccion))return res.status(400).json({error:'Orden inválido'});
   const filtro=id||null;
-  const where='s.eliminado_en IS NULL AND ($1::bigint IS NULL OR s.invitacion_id=$1)';
-  const conteo=await pool.query(`SELECT count(*)::int AS total FROM inscripciones s WHERE ${where}`,[filtro]);
+  const terminos=buscar.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const texto=`translate(lower(concat_ws(' ',s.id::text,s.nombre,s.apellido_paterno,s.apellido_materno,s.curp,s.telefono,s.correo_electronico,s.seccion_electoral,s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,i.invitador_nombre)), 'áéíóúüñ', 'aeiouun')`;
+  const where=indice=>`s.eliminado_en IS NULL AND ($1::bigint IS NULL OR s.invitacion_id=$1)${terminos.length?` AND NOT EXISTS (SELECT 1 FROM unnest($${indice}::text[]) AS tokens(termino) WHERE position(termino in ${texto})=0)`:''}`;
+  const conteo=await pool.query(`SELECT count(*)::int AS total FROM inscripciones s ${terminos.length?'JOIN invitaciones i ON i.id=s.invitacion_id':''} WHERE ${where(2)}`,[filtro,...(terminos.length?[terminos]:[])]);
   const total=conteo.rows[0].total,paginas=Math.max(1,Math.ceil(total/20)),pagina=Math.min(Number(paginaParam),paginas);
   const {rows}=await pool.query(`SELECT s.id,s.nombre,s.apellido_paterno,s.apellido_materno,s.edad,
     s.telefono,s.correo_electronico,s.distrito_numero,s.seccion_electoral,
@@ -195,9 +198,9 @@ router.get('/inscripciones',async(req,res,next)=>{
     (SELECT count(*)::int FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_count
     FROM inscripciones s JOIN invitaciones i ON i.id=s.invitacion_id
     JOIN distritos_federales d ON d.numero=s.distrito_numero
-    WHERE ${where}
+    WHERE ${where(3)}
     ORDER BY ${columnas[orden]} ${direccion.toUpperCase()} NULLS LAST,s.id DESC
-    LIMIT 20 OFFSET $2`,[filtro,(pagina-1)*20]);
+    LIMIT 20 OFFSET $2`,[filtro,(pagina-1)*20,...(terminos.length?[terminos]:[])]);
   res.set('Cache-Control','no-store').json({registros:rows,total,pagina,paginas});
  }catch(e){next(e);}
 });
