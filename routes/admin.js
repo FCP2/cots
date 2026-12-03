@@ -14,9 +14,15 @@ const {token,hashToken,audit}=require('../utils');
 const {claveConfigurada,cifrarCodigo,descifrarCodigo}=require('../utils/codigo-invitacion');
 const {descifrarDatosBancarios}=require('../utils/datos-bancarios');
 const {limit}=require('../middleware/limiter');
+const {borrarAnterior}=require('../services/almacen-documentos');
 const router=express.Router();
 router.use(auth,admin);
 const TIPOS_DOCUMENTO=new Set(['ine_frente','ine_reverso','acta_nacimiento','comprobante_domicilio','estado_cuenta','constancia_fiscal','curp_actualizada']);
+const DOCUMENTOS_REPORTE=[
+ ['ine_frente','INE frontal'],['ine_reverso','INE trasera'],['acta_nacimiento','Acta de nacimiento'],
+ ['comprobante_domicilio','Comprobante de domicilio'],['estado_cuenta','Carátula bancaria'],
+ ['constancia_fiscal','Constancia fiscal (opcional)'],['curp_actualizada','CURP actualizada']
+];
 const directorioFotos=()=>process.env.PHOTO_STORAGE_DIR&&path.isAbsolute(process.env.PHOTO_STORAGE_DIR)
  ?process.env.PHOTO_STORAGE_DIR:process.env.NODE_ENV==='production'?null:path.join(__dirname,'../private/fotos');
 router.get('/resumen',async(req,res,next)=>{
@@ -251,6 +257,28 @@ router.get('/inscripciones/:id/documentos',async(req,res,next)=>{
   res.set('Cache-Control','private, no-store').json({documentos:rows});
  }catch(e){next(e);}
 });
+router.delete('/inscripciones/:id/documentos/:tipo',async(req,res,next)=>{
+ if(!/^\d+$/.test(req.params.id)||!TIPOS_DOCUMENTO.has(req.params.tipo))
+  return res.status(400).json({error:'Documento no válido.'});
+ const base=directorioFotos();
+ if(!base||(process.env.NODE_ENV==='production'&&!(await fs.stat(base).catch(()=>null))?.isDirectory()))
+  return res.status(503).json({error:'El disco de documentos no está disponible.'});
+ let c;
+ try{
+  c=await pool.connect();await c.query('BEGIN');
+  const {rows}=await c.query('SELECT id,revisado FROM inscripciones WHERE id=$1 AND eliminado_en IS NULL FOR UPDATE',[req.params.id]);
+  if(!rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'Registro no encontrado.'});}
+  const eliminado=await c.query(`DELETE FROM documentos_inscripcion WHERE inscripcion_id=$1 AND tipo=$2 RETURNING archivo`,
+   [req.params.id,req.params.tipo]);
+  if(!eliminado.rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'Este PDF ya no está adjunto al registro.'});}
+  const reabierto=Boolean(rows[0].revisado);
+  if(reabierto)await c.query(`UPDATE inscripciones SET revisado=false,revisado_en=NULL,revisado_por=NULL WHERE id=$1`,[req.params.id]);
+  await audit(c,req.usuario.id,'REVOCAR_DOCUMENTO','inscripciones',req.params.id,{tipo:req.params.tipo,reabierto});
+  await c.query('COMMIT');
+  const archivo_eliminado=await borrarAnterior(pool,path.join(base,'documentos'),eliminado.rows[0].archivo);
+  res.set('Cache-Control','no-store').json({ok:true,reabierto,archivo_eliminado});
+ }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});next(e);}finally{c?.release();}
+});
 router.get('/inscripciones/:id/documentos/:tipo',async(req,res,next)=>{
  if(!/^\d+$/.test(req.params.id)||!TIPOS_DOCUMENTO.has(req.params.tipo))
   return res.status(400).json({error:'Documento no válido'});
@@ -373,6 +401,80 @@ router.get('/reportes/layout-cot-refuerzo.xlsx',async(req,res,next)=>{
    'Content-Disposition':'attachment; filename="reporte-final-layout-cot-refuerzo.xlsx"','Cache-Control':'no-store'});
   res.send(Buffer.from(await book.xlsx.writeBuffer()));
  }catch(e){if(e.code==='BANK_DECRYPT')return res.status(503).json({error:e.message});next(e);}
+});
+router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
+ try{
+  const {rows}=await pool.query(`WITH historial AS (
+    SELECT entidad_id,bool_or(accion='APROBAR_REVISION') AS aprobado_alguna_vez,
+     array_agg(DISTINCT detalle->>'tipo') FILTER (WHERE accion='REVOCAR_DOCUMENTO' AND detalle ? 'tipo') AS pdf_revocados
+    FROM auditoria WHERE entidad='inscripciones' AND accion IN ('APROBAR_REVISION','REVOCAR_DOCUMENTO')
+    GROUP BY entidad_id
+   )
+   SELECT s.id,concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno) AS nombre_completo,
+   i.invitador_nombre,s.distrito_numero,s.seccion_electoral,s.creado_en,s.revisado,
+   historial.aprobado_alguna_vez,historial.pdf_revocados,
+   COALESCE(array_agg(doc.tipo::text) FILTER (WHERE doc.tipo IS NOT NULL),ARRAY[]::text[]) AS documentos
+   FROM inscripciones s JOIN invitaciones i ON i.id=s.invitacion_id
+   LEFT JOIN historial ON historial.entidad_id=s.id
+   LEFT JOIN documentos_inscripcion doc ON doc.inscripcion_id=s.id
+   WHERE s.eliminado_en IS NULL AND s.version_captura IS NOT NULL
+    AND (s.revisado=true OR COALESCE(historial.aprobado_alguna_vez,false) OR historial.pdf_revocados IS NOT NULL)
+   GROUP BY s.id,i.invitador_nombre,historial.aprobado_alguna_vez,historial.pdf_revocados
+   ORDER BY s.distrito_numero,s.seccion_electoral,s.apellido_paterno,s.apellido_materno,s.nombre,s.id`);
+  const book=new ExcelJS.Workbook();book.creator='PROPUESTA COTS';
+  const detalle=book.addWorksheet('Estado de documentos',{views:[{state:'frozen',ySplit:1,xSplit:2}]});
+  detalle.columns=[
+   {header:'ID',width:12},{header:'Nombre completo',width:38},{header:'Responsable',width:35},
+   {header:'Distrito federal',width:17},{header:'Sección electoral',width:20},
+   {header:'Fecha de registro',width:22},{header:'Revisión',width:32},{header:'PDF cargados',width:16},
+   ...DOCUMENTOS_REPORTE.map(([,nombre])=>({header:nombre,width:27})),
+   {header:'PDF faltantes',width:18},{header:'Documentos faltantes',width:80},
+   {header:'PDF revocados pendientes',width:55}
+  ];
+  const faltantesPorTipo=Object.fromEntries(DOCUMENTOS_REPORTE.map(([tipo])=>[tipo,0]));
+  let completos=0,parciales=0,sinDocumentos=0,revisados=0,revocadosPendientes=0,soloRevocados=0;
+  for(const registro of rows){
+   const presentes=new Set(registro.documentos||[]);
+   const faltantes=DOCUMENTOS_REPORTE.filter(([tipo])=>!presentes.has(tipo));
+   const revocados=new Set(registro.pdf_revocados||[]);
+   const revocadosSinReponer=DOCUMENTOS_REPORTE.filter(([tipo])=>revocados.has(tipo)&&!presentes.has(tipo));
+   for(const [tipo] of faltantes)faltantesPorTipo[tipo]++;
+   if(presentes.size===7)completos++;else if(presentes.size)parciales++;else sinDocumentos++;
+   if(registro.revisado)revisados++;
+   if(revocadosSinReponer.length)revocadosPendientes++;
+   if(!registro.revisado&&!registro.aprobado_alguna_vez)soloRevocados++;
+   const estado=registro.revisado?'Revisado y cerrado':registro.aprobado_alguna_vez
+    ?revocadosSinReponer.length?'Reabierto · PDF revocado':'Reabierto · pendiente'
+    :revocadosSinReponer.length?'En revisión · PDF revocado':'En revisión · pendiente';
+   const row=detalle.addRow([
+    registro.id,registro.nombre_completo,registro.invitador_nombre,registro.distrito_numero,
+    registro.seccion_electoral,new Date(registro.creado_en),estado,presentes.size,
+    ...DOCUMENTOS_REPORTE.map(([tipo])=>presentes.has(tipo)?'✓':'✕'),faltantes.length,
+    faltantes.map(([,nombre])=>nombre).join(', '),
+    revocadosSinReponer.map(([,nombre])=>nombre).join(', ')
+   ]);
+   row.getCell(5).numFmt='@';row.getCell(6).numFmt='dd/mm/yyyy hh:mm';
+   for(let col=9;col<=15;col++)row.getCell(col).font={bold:true,color:{argb:row.getCell(col).value==='✓'?'FF205638':'FF9C2333'}};
+   if(faltantes.length)row.getCell(16).font={bold:true,color:{argb:'FF9C2333'}};
+   if(revocadosSinReponer.length)row.getCell(18).font={bold:true,color:{argb:'FF9C2333'}};
+  }
+  const cabecera=detalle.getRow(1);cabecera.height=38;
+  cabecera.eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};cell.alignment={vertical:'middle',wrapText:true};});
+  detalle.autoFilter={from:'A1',to:'R1'};
+  const resumen=book.addWorksheet('Resumen');
+  resumen.columns=[{header:'Indicador',width:42},{header:'Cantidad',width:20}];
+  resumen.addRows([
+   ['Registros revisados o con PDF revocado',rows.length],['Con los 7 PDF',completos],
+   ['Con 1 a 6 PDF',parciales],['Sin PDF',sinDocumentos],['Revisados',revisados],
+   ['En revisión por revocación, sin aprobación previa',soloRevocados],
+   ['Con PDF revocado pendiente de reposición',revocadosPendientes],
+   ...DOCUMENTOS_REPORTE.map(([tipo,nombre])=>[`Falta: ${nombre}`,faltantesPorTipo[tipo]])
+  ]);
+  resumen.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};});
+  res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+   'Content-Disposition':'attachment; filename="reporte-documentacion.xlsx"','Cache-Control':'private, no-store'});
+  res.send(Buffer.from(await book.xlsx.writeBuffer()));
+ }catch(e){next(e);}
 });
 router.get('/reportes/inscripciones.xlsx',async(req,res,next)=>{
  try{

@@ -1,0 +1,37 @@
+'use strict';
+process.env.DATABASE_URL||='postgresql://test:test@localhost/test';
+const test=require('node:test');
+const assert=require('node:assert/strict');
+const ExcelJS=require('exceljs');
+const {pool}=require('../config/database');
+const router=require('../routes/admin');
+const route=router.stack.find(x=>x.route?.path==='/reportes/documentacion.xlsx'&&x.route.methods.get).route.stack[0].handle;
+
+test('control Excel incluye revocados sin aprobación previa y señala PDF pendientes',async()=>{
+ const original=pool.query,calls=[];
+ pool.query=async(sql,params)=>{calls.push({sql,params});return {rows:[{
+  id:'42',nombre_completo:'María Pérez López',invitador_nombre:'Responsable',distrito_numero:17,
+  seccion_electoral:'0042',creado_en:'2026-12-03T10:00:00Z',revisado:false,
+  documentos:['ine_frente','acta_nacimiento'],aprobado_alguna_vez:false,pdf_revocados:['ine_reverso']
+ }]};};
+ try{
+  let data,headers,error;
+  await route({}, {set(value){headers=value;return this;},send(value){data=value;return this;}},e=>{error=e;});
+  assert.ifError(error);assert.equal(headers['Cache-Control'],'private, no-store');
+  assert.match(calls[0].sql,/s\.eliminado_en IS NULL AND s\.version_captura IS NOT NULL/);
+  assert.match(calls[0].sql,/accion='APROBAR_REVISION'/);
+  assert.match(calls[0].sql,/s\.revisado=true OR COALESCE\(historial\.aprobado_alguna_vez,false\) OR historial\.pdf_revocados IS NOT NULL/);
+  const book=new ExcelJS.Workbook();await book.xlsx.load(data);
+  const sheet=book.getWorksheet('Estado de documentos'),resumen=book.getWorksheet('Resumen');
+  assert.equal(sheet.getCell('B2').value,'María Pérez López');
+  assert.equal(sheet.getCell('I2').value,'✓');assert.equal(sheet.getCell('J2').value,'✕');
+  assert.equal(sheet.getCell('K2').value,'✓');assert.equal(sheet.getCell('P2').value,5);
+  assert.match(sheet.getCell('Q2').value,/INE trasera/);
+  assert.equal(sheet.getCell('G2').value,'En revisión · PDF revocado');
+  assert.equal(sheet.getCell('R2').value,'INE trasera');
+  assert.equal(resumen.getCell('B2').value,1);
+  assert.equal(resumen.getCell('B7').value,1);
+  assert.equal(resumen.getCell('B8').value,1);
+  assert.equal(JSON.stringify(book.model).includes('CURP completa'),false);
+ }finally{pool.query=original;}
+});

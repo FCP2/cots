@@ -27,7 +27,8 @@
     "db:migrate:municipios": "node scripts/migrar-municipios-edomex.js",
     "db:migrate:documentos": "node scripts/migrar-documentos-inscripcion.js",
     "db:migrate:cortes-documentos": "node scripts/migrar-cortes-documentos.js",
-    "db:migrate:revision-humana": "node scripts/migrar-revision-humana.js"
+    "db:migrate:revision-humana": "node scripts/migrar-revision-humana.js",
+    "documents:cleanup": "node scripts/limpiar-pdf-huerfanos.js"
   },
   "dependencies": {
     "@fontsource/noto-sans": "^5.3.0",

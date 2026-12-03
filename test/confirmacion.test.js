@@ -186,6 +186,36 @@ test('documentos PDF rechaza archivos inválidos y guarda el archivo bajo la ins
  }
 });
 
+test('reemplazar un PDF actualiza el apuntador y borra el archivo anterior tras confirmar',async()=>{
+ const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+ const oldDir=process.env.PHOTO_STORAGE_DIR,oldConnect=pool.connect,oldQuery=pool.query;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-pdf-reemplazo-'));
+ const anterior='00000000-0000-4000-8000-000000000001.pdf',carpeta=path.join(dir,'documentos');
+ process.env.PHOTO_STORAGE_DIR=dir;await fs.mkdir(carpeta);await fs.writeFile(path.join(carpeta,anterior),'PDF antiguo');
+ const events=[];
+ pool.connect=async()=>({query:async(sql,params)=>{
+  if(sql==='COMMIT'){assert.equal((await fs.stat(path.join(carpeta,anterior))).isFile(),true);events.push('commit');}
+  if(sql.includes('SELECT revisado FROM inscripciones'))return {rows:[{revisado:false}]};
+  if(sql.includes('SELECT archivo FROM documentos_inscripcion'))return {rows:[{archivo:anterior}]};
+  if(sql.includes('INSERT INTO documentos_inscripcion'))events.push(['apuntador',params[2]]);
+  return {rows:[]};
+ },release(){}});
+ pool.query=async(sql,params)=>{events.push('verificar referencia');assert.deepEqual(params,[anterior]);return {rows:[]};};
+ try{
+  const body=Buffer.from(`%PDF-1.4\n${' '.repeat(110)}\n%%EOF`),out=response();let error;
+  await handler('put','/documentos/:tipo')({params:{tipo:'ine_frente'},body,inscripcionId:50,get:()=> 'application/pdf'},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.body.ok,true);
+  const nuevo=events.find(x=>Array.isArray(x)&&x[0]==='apuntador')[1];
+  assert.notEqual(nuevo,anterior);assert.deepEqual(await fs.readFile(path.join(carpeta,nuevo)),body);
+  await assert.rejects(fs.stat(path.join(carpeta,anterior)),{code:'ENOENT'});
+  assert.deepEqual(events.filter(x=>typeof x==='string'),['commit','verificar referencia']);
+ }finally{
+  pool.connect=oldConnect;pool.query=oldQuery;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
 test('refuerzo exige los campos obligatorios y cifra los datos bancarios por inscripción',async()=>{
  const {refuerzoSchema}=require('../validation/refuerzo-inscripcion');
  const {descifrarDatosBancarios}=require('../utils/datos-bancarios');

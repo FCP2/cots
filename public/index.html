@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261203-busqueda-registros">
+  <link rel="stylesheet" href="/css/styles.css?v=20261203-revocar-pdf">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -333,6 +333,7 @@
   </div>
   <section id="panelMetricas" class="hidden space-y-5" hidden aria-label="Métricas y reportes"><div class="card"><h3 class="font-extrabold text-lg text-guinda">Registros por responsable</h3><p class="text-sm text-slate-600 mt-1">Cada anillo representa su porcentaje del total de inscripciones.</p><div id="metricasResponsables" class="metricas-grid mt-4" tabindex="0" aria-label="Tarjetas de registros por responsable; desplázate para ver más responsables"></div></div>
    <div class="card"><h3 class="font-extrabold text-lg text-guinda">Reportes en Excel</h3><p class="text-sm text-slate-600 mt-1">Descarga el total de inscripciones o el detalle de un responsable. El Excel incluye la CURP completa cuando se proporcionó; conserva el archivo en un lugar seguro.</p><div class="report-controls mt-4"><button id="exportarGeneral" type="button" class="btn-primary">Descargar reporte general</button><label><span class="label">Responsable</span><select id="responsableReporte" class="field"><option value="">Selecciona un responsable</option></select></label><button id="exportarResponsable" type="button" class="btn-secondary" disabled>Descargar por responsable</button></div></div>
+   <div class="card"><h3 class="font-extrabold text-lg text-guinda">Estado de documentación</h3><p class="text-sm text-slate-600 mt-1">Excel de registros activos aprobados o con algún PDF revocado durante la revisión, aunque todavía no estén marcados como revisados. Marca los documentos presentes, faltantes y revocados pendientes de reposición; la constancia fiscal se identifica como opcional. Incluye una hoja de resumen y no muestra CURP ni datos bancarios.</p><button id="exportarDocumentacion" type="button" class="btn-primary mt-4">Descargar control de documentos</button></div>
    <div class="card"><h3 class="font-extrabold text-lg text-guinda">Reporte final · Layout Cot Refuerzo</h3><p class="text-sm text-slate-600 mt-1">Incluye únicamente registros activos con identificador de captura, también los nuevos. Contiene datos personales y bancarios: guarda la descarga en un lugar seguro.</p><div class="report-controls mt-4"><button id="exportarLayoutRefuerzo" type="button" class="btn-primary">Descargar reporte final</button></div></div>
   </section>
   <section id="panelFichas" class="hidden space-y-5" hidden aria-labelledby="tituloReporteFichas">
@@ -366,6 +367,6 @@
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261203-busqueda-registros"></script>
+<script defer src="/js/app.js?v=20261203-revocar-pdf"></script>
 <script defer src="/js/confirmacion.js?v=20261203-revision-humana"></script>
 </body></html>

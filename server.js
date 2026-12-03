@@ -2,6 +2,7 @@
 require('dotenv').config();
 const path=require('path'),express=require('express'),helmet=require('helmet'),cookieParser=require('cookie-parser');
 const {pool}=require('./config/database');
+const {directorioDocumentos,limpiarHuerfanos}=require('./services/almacen-documentos');
 const app=express();app.disable('x-powered-by');
 // En desarrollo ngrok se conecta desde loopback; permite limitar solicitudes por IP real.
 app.set('trust proxy','loopback');
@@ -48,3 +49,13 @@ app.use((err,req,res,next)=>{
 });
 const port=Number(process.env.PORT)||3000;
 app.listen(port,'0.0.0.0',()=>console.log(`COTS escuchando en puerto ${port} | UTF-8`));
+if(directorioDocumentos()){
+ const limpiar=async()=>{
+  try{
+   const resumen=await limpiarHuerfanos(pool);
+   if(resumen.eliminados||resumen.errores)console.log('Limpieza de PDF huérfanos:',resumen);
+  }catch(error){console.error('Falló la limpieza de PDF huérfanos:',error.code||error.message);}
+  finally{const timer=setTimeout(limpiar,6*60*60*1000);timer.unref();}
+ };
+ const timer=setTimeout(limpiar,5*60*1000);timer.unref();
+}

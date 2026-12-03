@@ -9,6 +9,7 @@ const {pool}=require('../config/database');
 const router=require('../routes/admin');
 const {auth,admin}=require('../middleware/auth');
 const handler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.get).route.stack[0].handle;
+const deleteHandler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.delete).route.stack[0].handle;
 function response(){const state={status:200,body:null,archivo:null,headers:null};return {state,res:{status(n){state.status=n;return this;},set(h,v){state.headers=typeof h==='string'?{[h]:v}:h;return this;},json(v){state.body=v;return this;},sendStatus(n){state.status=n;return this;},type(){return this;},sendFile(p){state.archivo=p;return this;}}};}
 
 test('ambas rutas de documentos permanecen detrás de autenticación administrativa',()=>{
@@ -56,6 +57,37 @@ test('PDF administrativo valida tipo, ID y nombre de archivo antes de servirlo',
   assert.ifError(error);assert.equal(badId.state.status,400);
  }finally{
   pool.query=original;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('revocar un PDF borra solo su referencia y archivo; si estaba revisado reabre el registro',async()=>{
+ const original=pool.query,oldConnect=pool.connect,oldDir=process.env.PHOTO_STORAGE_DIR;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-revocar-documento-'));
+ const archivo='123e4567-e89b-12d3-a456-426614174000.pdf',carpeta=path.join(dir,'documentos');
+ await fs.mkdir(carpeta);await fs.writeFile(path.join(carpeta,archivo),'PDF previo');
+ process.env.PHOTO_STORAGE_DIR=dir;
+ const calls=[];
+ pool.connect=async()=>({query:async(sql,params)=>{
+  calls.push({sql,params});
+  if(sql.includes('SELECT id,revisado FROM inscripciones'))return {rows:[{id:42,revisado:true}]};
+  if(sql.includes('DELETE FROM documentos_inscripcion'))return {rows:[{archivo}]};
+  if(sql==='COMMIT')assert.equal((await fs.stat(path.join(carpeta,archivo))).isFile(),true);
+  return {rows:[]};
+ },release(){}});
+ pool.query=async()=>({rows:[]});
+ try{
+  const out=response();let error;
+  await deleteHandler('/inscripciones/:id/documentos/:tipo')({params:{id:'42',tipo:'ine_frente'},usuario:{id:7}},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.body.ok,true);assert.equal(out.state.body.reabierto,true);
+  assert.equal(out.state.body.archivo_eliminado,true);
+  assert.deepEqual(calls.find(x=>x.sql.includes('DELETE FROM documentos_inscripcion')).params,['42','ine_frente']);
+  assert.equal(calls.some(x=>x.sql.includes('SET revisado=false')),true);
+  assert.equal(calls.some(x=>x.sql.includes('REVOCAR_DOCUMENTO')||x.params?.includes('REVOCAR_DOCUMENTO')),true);
+  await assert.rejects(fs.stat(path.join(carpeta,archivo)),{code:'ENOENT'});
+ }finally{
+  pool.query=original;pool.connect=oldConnect;
   if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
   await fs.rm(dir,{recursive:true,force:true});
  }

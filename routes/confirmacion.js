@@ -10,6 +10,7 @@ const {token,hashToken,keyName}=require('../utils');
 const {registroCurricularSchema,VERSION_CAPTURA}=require('../validation/captura-curricular');
 const {refuerzoSchema,refuerzoActualizacionSchema}=require('../validation/refuerzo-inscripcion');
 const {cifrarDatosBancarios}=require('../utils/datos-bancarios');
+const {borrarAnterior}=require('../services/almacen-documentos');
 const router=express.Router();
 const COOKIE='cots_confirm';
 const COOKIE_OPTIONS={httpOnly:true,secure:process.env.NODE_ENV==='production'||(process.env.COOKIE_SECURE==='true'&&/^https:\/\//.test(process.env.APP_URL||'')),sameSite:'strict',path:'/api/confirmacion'};
@@ -331,7 +332,7 @@ router.put('/documentos/:tipo',autenticar,express.raw({type:'application/pdf',li
    ON CONFLICT(inscripcion_id,tipo) DO UPDATE SET archivo=EXCLUDED.archivo,bytes=EXCLUDED.bytes,actualizado_en=now()`,
    [req.inscripcionId,tipo,archivo,data.length]);
   await c.query('COMMIT');
-  if(anterior&&/^[0-9a-f-]{36}\.pdf$/.test(anterior))await fs.unlink(path.join(dir,anterior)).catch(()=>{});
+  if(anterior&&anterior!==archivo)await borrarAnterior(pool,dir,anterior);
   res.set('Cache-Control','private, no-store').json({ok:true,tipo});
  }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});await fs.unlink(path.join(dir,archivo)).catch(()=>{});next(e);}
  finally{c?.release();}

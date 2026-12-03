@@ -424,6 +424,16 @@ async function descargarExcel(button,responsable){
 }
 $('exportarGeneral').addEventListener('click',()=>descargarExcel($('exportarGeneral')));
 $('exportarResponsable').addEventListener('click',()=>descargarExcel($('exportarResponsable'),$('responsableReporte').value));
+$('exportarDocumentacion').addEventListener('click',async()=>{
+ const button=$('exportarDocumentacion');botonCargando(button,true,'Preparando Excel...');
+ try{
+  const response=await fetch('/api/admin/reportes/documentacion.xlsx',{credentials:'same-origin'});
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'No se pudo generar el control de documentos.');}
+  const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
+  link.href=url;link.download='reporte-documentacion.xlsx';document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }catch(e){aviso(e.message,true);}finally{botonCargando(button,false);}
+});
 $('exportarLayoutRefuerzo').addEventListener('click',async()=>{
  const button=$('exportarLayoutRefuerzo');botonCargando(button,true,'Preparando reporte...');
  try{
@@ -585,13 +595,34 @@ async function verDocumentosAdmin(x,button){
    const abrir=document.createElement('a');abrir.href=`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`;
    abrir.target='_blank';abrir.rel='noopener';abrir.className='admin-documento-abrir';abrir.textContent='Abrir PDF';
    abrir.setAttribute('aria-label',`Abrir PDF de ${etiqueta} de ${nombre(x)}`);
-   item.append(datos,abrir);lista.append(item);
+   const acciones=document.createElement('div');acciones.className='admin-documento-acciones';
+   const revocar=document.createElement('button');revocar.type='button';revocar.className='admin-documento-revocar';
+   revocar.textContent='Revocar PDF';revocar.setAttribute('aria-label',`Revocar ${etiqueta} de ${nombre(x)}`);
+   revocar.addEventListener('click',()=>revocarDocumentoAdmin(x,doc,button));
+   acciones.append(abrir,revocar);item.append(datos,acciones);lista.append(item);
   }
   if(!lista.children.length){const item=document.createElement('li');item.textContent='Este registro ya no tiene documentos adjuntos.';lista.append(item);}
   $('adminDocumentosPersona').textContent=nombre(x);
   $('adminDocumentosDialog').showModal();
  }catch(e){aviso(e.message,true);}
  finally{spinner.remove();button.disabled=false;button.removeAttribute('aria-busy');documentosAdminCargando=false;}
+}
+async function revocarDocumentoAdmin(x,doc,button){
+ const dialog=$('adminDocumentosDialog'),etiqueta=nombresDocumentos[doc.tipo];
+ dialog.close();
+ const decision=await Swal.fire({...estiloDialogo,icon:'warning',iconColor:'#BC955C',
+  title:'Revocar documento',
+  text:`Se quitará ${etiqueta} de ${nombre(x)}. El archivo dejará de estar disponible y la persona podrá subir uno corregido.${x.revisado?' El registro se reabrirá para edición.':''}`,
+  confirmButtonText:'Sí, revocar PDF',showLoaderOnConfirm:true,
+  preConfirm:async()=>{
+   try{return await api(`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`,{method:'DELETE'});}
+   catch(error){Swal.showValidationMessage(error.message);return false;}
+  }});
+ if(!decision.isConfirmed){dialog.showModal();return;}
+ await cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos);
+ await verDocumentosAdmin(x,button);
+ const resultado=decision.value;
+ if(dialog.open)$('adminDocumentosPersona').textContent=`${nombre(x)} · PDF revocado${resultado.archivo_eliminado?'':' · archivo físico pendiente de limpieza'}`;
 }
 function botonAdjuntos(x){
  const button=document.createElement('button');button.type='button';button.className='registro-adjuntos';
