@@ -10,6 +10,7 @@ const router=require('../routes/admin');
 const {auth,admin}=require('../middleware/auth');
 const handler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.get).route.stack[0].handle;
 const deleteHandler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.delete).route.stack[0].handle;
+const putHandler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.put).route.stack.at(-1).handle;
 function response(){const state={status:200,body:null,archivo:null,headers:null};return {state,res:{status(n){state.status=n;return this;},set(h,v){state.headers=typeof h==='string'?{[h]:v}:h;return this;},json(v){state.body=v;return this;},sendStatus(n){state.status=n;return this;},type(){return this;},sendFile(p){state.archivo=p;return this;}}};}
 
 test('ambas rutas de documentos permanecen detrás de autenticación administrativa',()=>{
@@ -88,6 +89,70 @@ test('revocar un PDF borra solo su referencia y archivo; si estaba revisado reab
   await assert.rejects(fs.stat(path.join(carpeta,archivo)),{code:'ENOENT'});
  }finally{
   pool.query=original;pool.connect=oldConnect;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('administración reemplaza un solo PDF, reabre el registro y borra el anterior tras confirmar',async()=>{
+ const original=pool.query,oldConnect=pool.connect,oldDir=process.env.PHOTO_STORAGE_DIR;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-reemplazar-documento-'));
+ const viejo='123e4567-e89b-12d3-a456-426614174000.pdf',carpeta=path.join(dir,'documentos');
+ const pdf=Buffer.from('%PDF-1.4\n'+('contenido de prueba\n'.repeat(10))+'%%EOF');
+ await fs.mkdir(carpeta);await fs.writeFile(path.join(carpeta,viejo),'PDF previo');
+ process.env.PHOTO_STORAGE_DIR=dir;
+ const calls=[];
+ pool.connect=async()=>({query:async(sql,params)=>{
+  calls.push({sql,params});
+  if(sql.includes('SELECT id,revisado FROM inscripciones'))return {rows:[{id:42,revisado:true}]};
+  if(sql.includes('SELECT archivo FROM documentos_inscripcion'))return {rows:[{archivo:viejo}]};
+  if(sql==='COMMIT')assert.equal((await fs.stat(path.join(carpeta,viejo))).isFile(),true);
+  return {rows:[]};
+ },release(){}});
+ pool.query=async()=>({rows:[]});
+ try{
+  const out=response();let error;
+  await putHandler('/inscripciones/:id/documentos/:tipo')({params:{id:'42',tipo:'ine_frente'},body:pdf,
+   usuario:{id:7},get:()=> 'application/pdf'},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.body.ok,true);assert.equal(out.state.body.reabierto,true);
+  assert.equal(out.state.body.archivo_anterior_eliminado,true);
+  const cambio=calls.find(x=>x.sql.startsWith('UPDATE documentos_inscripcion'));
+  assert.deepEqual(cambio.params.slice(0,2),['42','ine_frente']);
+  assert.deepEqual(await fs.readFile(path.join(carpeta,cambio.params[2])),pdf);
+  await assert.rejects(fs.stat(path.join(carpeta,viejo)),{code:'ENOENT'});
+  assert.equal(calls.some(x=>x.sql.includes('SET revisado=false')),true);
+  assert.equal(calls.some(x=>x.params?.includes('REEMPLAZAR_DOCUMENTO')),true);
+ }finally{
+  pool.query=original;pool.connect=oldConnect;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('un PDF inválido o una falla SQL conserva el archivo vigente',async()=>{
+ const original=pool.connect,oldDir=process.env.PHOTO_STORAGE_DIR;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-fallo-reemplazo-'));
+ const viejo='123e4567-e89b-12d3-a456-426614174000.pdf',carpeta=path.join(dir,'documentos');
+ await fs.mkdir(carpeta);await fs.writeFile(path.join(carpeta,viejo),'PDF vigente');
+ process.env.PHOTO_STORAGE_DIR=dir;
+ const route=putHandler('/inscripciones/:id/documentos/:tipo');
+ try{
+  const invalid=response();let error;
+  await route({params:{id:'42',tipo:'ine_frente'},body:Buffer.from('no es PDF'),get:()=> 'application/pdf'},invalid.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(invalid.state.status,400);
+  pool.connect=async()=>({query:async sql=>{
+   if(sql.includes('SELECT id,revisado FROM inscripciones'))return {rows:[{id:42,revisado:false}]};
+   if(sql.includes('SELECT archivo FROM documentos_inscripcion'))return {rows:[{archivo:viejo}]};
+   if(sql.startsWith('UPDATE documentos_inscripcion'))throw Error('Falla SQL simulada');
+   return {rows:[]};
+  },release(){}});
+  const pdf=Buffer.from('%PDF-1.4\n'+('datos\n'.repeat(30))+'%%EOF');
+  const out=response();error=null;
+  await route({params:{id:'42',tipo:'ine_frente'},body:pdf,usuario:{id:7},get:()=> 'application/pdf'},out.res,e=>{error=e;});
+  assert.match(error.message,/Falla SQL simulada/);
+  assert.deepEqual(await fs.readdir(carpeta),[viejo]);
+ }finally{
+  pool.connect=original;
   if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
   await fs.rm(dir,{recursive:true,force:true});
  }

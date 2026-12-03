@@ -596,16 +596,38 @@ async function verDocumentosAdmin(x,button){
    abrir.target='_blank';abrir.rel='noopener';abrir.className='admin-documento-abrir';abrir.textContent='Abrir PDF';
    abrir.setAttribute('aria-label',`Abrir PDF de ${etiqueta} de ${nombre(x)}`);
    const acciones=document.createElement('div');acciones.className='admin-documento-acciones';
+   const reemplazar=document.createElement('button');reemplazar.type='button';reemplazar.className='admin-documento-reemplazar';
+   reemplazar.textContent='Reemplazar PDF';reemplazar.setAttribute('aria-label',`Reemplazar ${etiqueta} de ${nombre(x)}`);
+   const archivo=document.createElement('input');archivo.type='file';archivo.accept='application/pdf,.pdf';archivo.hidden=true;
+   reemplazar.addEventListener('click',()=>archivo.click());
+   archivo.addEventListener('change',()=>{const pdf=archivo.files?.[0];archivo.value='';if(pdf)reemplazarDocumentoAdmin(x,doc,pdf,button);});
    const revocar=document.createElement('button');revocar.type='button';revocar.className='admin-documento-revocar';
    revocar.textContent='Revocar PDF';revocar.setAttribute('aria-label',`Revocar ${etiqueta} de ${nombre(x)}`);
    revocar.addEventListener('click',()=>revocarDocumentoAdmin(x,doc,button));
-   acciones.append(abrir,revocar);item.append(datos,acciones);lista.append(item);
+   acciones.append(abrir,reemplazar,revocar,archivo);item.append(datos,acciones);lista.append(item);
   }
   if(!lista.children.length){const item=document.createElement('li');item.textContent='Este registro ya no tiene documentos adjuntos.';lista.append(item);}
   $('adminDocumentosPersona').textContent=nombre(x);
   $('adminDocumentosDialog').showModal();
  }catch(e){aviso(e.message,true);}
  finally{spinner.remove();button.disabled=false;button.removeAttribute('aria-busy');documentosAdminCargando=false;}
+}
+async function reemplazarDocumentoAdmin(x,doc,pdf,button){
+ if(!/\.pdf$/i.test(pdf.name)||pdf.size<100||pdf.size>10*1024*1024){aviso('Selecciona un PDF válido de hasta 10 MB.',true);return;}
+ const dialog=$('adminDocumentosDialog'),etiqueta=nombresDocumentos[doc.tipo];
+ dialog.close();
+ const decision=await Swal.fire({...estiloDialogo,icon:'question',iconColor:'#BC955C',
+  title:'Reemplazar documento',
+  text:`Se sustituirá ${etiqueta} de ${nombre(x)} por «${pdf.name}». El PDF anterior se eliminará.${x.revisado?' El registro quedará pendiente de nueva revisión.':''}`,
+  confirmButtonText:'Sí, reemplazar PDF',showLoaderOnConfirm:true,
+  preConfirm:async()=>{
+   try{return await api(`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`,{method:'PUT',headers:{'Content-Type':'application/pdf'},body:pdf});}
+   catch(error){Swal.showValidationMessage(error.message);return false;}
+  }});
+ if(!decision.isConfirmed){dialog.showModal();return;}
+ await cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos);
+ await verDocumentosAdmin(x,button);
+ if(dialog.open)$('adminDocumentosPersona').textContent=`${nombre(x)} · PDF reemplazado${decision.value.archivo_anterior_eliminado?'':' · archivo anterior pendiente de limpieza'}`;
 }
 async function revocarDocumentoAdmin(x,doc,button){
  const dialog=$('adminDocumentosDialog'),etiqueta=nombresDocumentos[doc.tipo];
