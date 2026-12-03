@@ -198,7 +198,7 @@ router.get('/inscripciones',async(req,res,next)=>{
   const {rows}=await pool.query(`SELECT s.id,s.nombre,s.apellido_paterno,s.apellido_materno,s.edad,
     s.telefono,s.correo_electronico,s.distrito_numero,s.seccion_electoral,
     s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,
-    s.creado_en,s.invitacion_id,s.revisado,s.revisado_en,i.invitador_nombre,
+    s.creado_en,s.invitacion_id,s.version_captura,s.revisado,s.revisado_en,i.invitador_nombre,
     COALESCE(substring(s.curp,1,4)||'**********'||right(s.curp,4),'No proporcionada') AS curp_mascarada,
     d.cabecera,
     (SELECT count(*)::int FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_count
@@ -254,7 +254,9 @@ router.get('/inscripciones/:id/documentos',async(req,res,next)=>{
   const {rows:registro}=await pool.query('SELECT id FROM inscripciones WHERE id=$1 AND eliminado_en IS NULL',[req.params.id]);
   if(!registro.length)return res.status(404).json({error:'Inscripción no encontrada'});
   const {rows}=await pool.query('SELECT tipo,bytes,actualizado_en FROM documentos_inscripcion WHERE inscripcion_id=$1 ORDER BY tipo',[req.params.id]);
-  res.set('Cache-Control','private, no-store').json({documentos:rows});
+  const {rows:historial}=await pool.query(`SELECT DISTINCT detalle->>'tipo' AS tipo FROM auditoria
+   WHERE entidad='inscripciones' AND entidad_id=$1 AND accion='REVOCAR_DOCUMENTO' AND detalle ? 'tipo'`,[req.params.id]);
+  res.set('Cache-Control','private, no-store').json({documentos:rows,revocados:historial.map(row=>row.tipo)});
  }catch(e){next(e);}
 });
 router.put('/inscripciones/:id/documentos/:tipo',express.raw({type:'application/pdf',limit:'10mb'}),async(req,res,next)=>{
@@ -274,19 +276,20 @@ router.put('/inscripciones/:id/documentos/:tipo',express.raw({type:'application/
   await fs.mkdir(dir,{recursive:true});
   await fs.writeFile(destino,data,{flag:'wx',mode:0o600});
   c=await pool.connect();await c.query('BEGIN');
-  const {rows}=await c.query('SELECT id,revisado FROM inscripciones WHERE id=$1 AND eliminado_en IS NULL FOR UPDATE',[req.params.id]);
+  const {rows}=await c.query('SELECT id,revisado FROM inscripciones WHERE id=$1 AND eliminado_en IS NULL AND version_captura IS NOT NULL FOR UPDATE',[req.params.id]);
   if(!rows.length){await c.query('ROLLBACK');await fs.unlink(destino);return res.status(404).json({error:'Registro no encontrado.'});}
   const anterior=await c.query('SELECT archivo FROM documentos_inscripcion WHERE inscripcion_id=$1 AND tipo=$2 FOR UPDATE',
    [req.params.id,req.params.tipo]);
-  if(!anterior.rows.length){await c.query('ROLLBACK');await fs.unlink(destino);return res.status(404).json({error:'Este PDF ya no está adjunto al registro.'});}
-  await c.query(`UPDATE documentos_inscripcion SET archivo=$3,bytes=$4,actualizado_en=now()
-   WHERE inscripcion_id=$1 AND tipo=$2`,[req.params.id,req.params.tipo,archivo,data.length]);
+  await c.query(`INSERT INTO documentos_inscripcion(inscripcion_id,tipo,archivo,bytes) VALUES($1,$2,$3,$4)
+   ON CONFLICT(inscripcion_id,tipo) DO UPDATE SET archivo=EXCLUDED.archivo,bytes=EXCLUDED.bytes,actualizado_en=now()`,
+   [req.params.id,req.params.tipo,archivo,data.length]);
   const reabierto=Boolean(rows[0].revisado);
   if(reabierto)await c.query('UPDATE inscripciones SET revisado=false,revisado_en=NULL,revisado_por=NULL WHERE id=$1',[req.params.id]);
-  await audit(c,req.usuario.id,'REEMPLAZAR_DOCUMENTO','inscripciones',req.params.id,{tipo:req.params.tipo,reabierto});
+  const agregado=!anterior.rows.length;
+  await audit(c,req.usuario.id,agregado?'AGREGAR_DOCUMENTO':'REEMPLAZAR_DOCUMENTO','inscripciones',req.params.id,{tipo:req.params.tipo,reabierto});
   await c.query('COMMIT');confirmado=true;
-  const archivo_anterior_eliminado=await borrarAnterior(pool,dir,anterior.rows[0].archivo);
-  res.set('Cache-Control','no-store').json({ok:true,reabierto,archivo_anterior_eliminado});
+  const archivo_anterior_eliminado=agregado?null:await borrarAnterior(pool,dir,anterior.rows[0].archivo);
+  res.set('Cache-Control','no-store').json({ok:true,agregado,reabierto,archivo_anterior_eliminado});
  }catch(e){if(c&&!confirmado)await c.query('ROLLBACK').catch(()=>{});if(!confirmado)await fs.unlink(destino).catch(()=>{});next(e);}
  finally{c?.release();}
 });
@@ -440,21 +443,21 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
   const {rows}=await pool.query(`WITH historial AS (
     SELECT entidad_id,bool_or(accion='APROBAR_REVISION') AS aprobado_alguna_vez,
      array_agg(DISTINCT detalle->>'tipo') FILTER (WHERE accion='REVOCAR_DOCUMENTO' AND detalle ? 'tipo') AS pdf_revocados,
-     array_agg(DISTINCT detalle->>'tipo') FILTER (WHERE accion='REEMPLAZAR_DOCUMENTO' AND detalle ? 'tipo') AS pdf_reemplazados
-    FROM auditoria WHERE entidad='inscripciones' AND accion IN ('APROBAR_REVISION','REVOCAR_DOCUMENTO','REEMPLAZAR_DOCUMENTO')
+     array_agg(DISTINCT detalle->>'tipo') FILTER (WHERE accion IN ('REEMPLAZAR_DOCUMENTO','AGREGAR_DOCUMENTO') AND detalle ? 'tipo') AS pdf_intervenidos
+    FROM auditoria WHERE entidad='inscripciones' AND accion IN ('APROBAR_REVISION','REVOCAR_DOCUMENTO','REEMPLAZAR_DOCUMENTO','AGREGAR_DOCUMENTO')
     GROUP BY entidad_id
    )
    SELECT s.id,concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno) AS nombre_completo,
    i.invitador_nombre,s.distrito_numero,s.seccion_electoral,s.creado_en,s.revisado,
-   historial.aprobado_alguna_vez,historial.pdf_revocados,historial.pdf_reemplazados,
+   historial.aprobado_alguna_vez,historial.pdf_revocados,historial.pdf_intervenidos,
    COALESCE(array_agg(doc.tipo::text) FILTER (WHERE doc.tipo IS NOT NULL),ARRAY[]::text[]) AS documentos
    FROM inscripciones s JOIN invitaciones i ON i.id=s.invitacion_id
    LEFT JOIN historial ON historial.entidad_id=s.id
    LEFT JOIN documentos_inscripcion doc ON doc.inscripcion_id=s.id
    WHERE s.eliminado_en IS NULL AND s.version_captura IS NOT NULL
     AND (s.revisado=true OR COALESCE(historial.aprobado_alguna_vez,false)
-     OR historial.pdf_revocados IS NOT NULL OR historial.pdf_reemplazados IS NOT NULL)
-   GROUP BY s.id,i.invitador_nombre,historial.aprobado_alguna_vez,historial.pdf_revocados,historial.pdf_reemplazados
+     OR historial.pdf_revocados IS NOT NULL OR historial.pdf_intervenidos IS NOT NULL)
+   GROUP BY s.id,i.invitador_nombre,historial.aprobado_alguna_vez,historial.pdf_revocados,historial.pdf_intervenidos
    ORDER BY s.distrito_numero,s.seccion_electoral,s.apellido_paterno,s.apellido_materno,s.nombre,s.id`);
   const book=new ExcelJS.Workbook();book.creator='PROPUESTA COTS';
   const detalle=book.addWorksheet('Estado de documentos',{views:[{state:'frozen',ySplit:1,xSplit:2}]});
@@ -464,7 +467,7 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
    {header:'Fecha de registro',width:22},{header:'Revisión',width:32},{header:'PDF cargados',width:16},
    ...DOCUMENTOS_REPORTE.map(([,nombre])=>({header:nombre,width:27})),
    {header:'PDF faltantes',width:18},{header:'Documentos faltantes',width:80},
-   {header:'PDF revocados pendientes',width:55},{header:'PDF reemplazados por administración',width:55}
+   {header:'PDF revocados pendientes',width:55},{header:'PDF cargados o reemplazados por administración',width:55}
   ];
   const faltantesPorTipo=Object.fromEntries(DOCUMENTOS_REPORTE.map(([tipo])=>[tipo,0]));
   let completos=0,parciales=0,sinDocumentos=0,revisados=0,revocadosPendientes=0,soloIntervenidos=0,reemplazados=0;
@@ -472,7 +475,7 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
    const presentes=new Set(registro.documentos||[]);
    const faltantes=DOCUMENTOS_REPORTE.filter(([tipo])=>!presentes.has(tipo));
    const revocados=new Set(registro.pdf_revocados||[]);
-   const sustituidos=new Set(registro.pdf_reemplazados||[]);
+   const sustituidos=new Set(registro.pdf_intervenidos||[]);
    const revocadosSinReponer=DOCUMENTOS_REPORTE.filter(([tipo])=>revocados.has(tipo)&&!presentes.has(tipo));
    for(const [tipo] of faltantes)faltantesPorTipo[tipo]++;
    if(presentes.size===7)completos++;else if(presentes.size)parciales++;else sinDocumentos++;
@@ -482,7 +485,7 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
    if(sustituidos.size)reemplazados++;
    const estado=registro.revisado?'Revisado y cerrado':registro.aprobado_alguna_vez
     ?revocadosSinReponer.length?'Reabierto · PDF revocado':'Reabierto · pendiente'
-    :revocadosSinReponer.length?'En revisión · PDF revocado':sustituidos.size?'En revisión · PDF reemplazado':'En revisión · pendiente';
+    :revocadosSinReponer.length?'En revisión · PDF revocado':sustituidos.size?'En revisión · PDF actualizado':'En revisión · pendiente';
    const row=detalle.addRow([
     registro.id,registro.nombre_completo,registro.invitador_nombre,registro.distrito_numero,
     registro.seccion_electoral,new Date(registro.creado_en),estado,presentes.size,
@@ -506,7 +509,7 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
    ['Con 1 a 6 PDF',parciales],['Sin PDF',sinDocumentos],['Revisados',revisados],
    ['En revisión por intervención, sin aprobación previa',soloIntervenidos],
    ['Con PDF revocado pendiente de reposición',revocadosPendientes],
-   ['Con PDF reemplazado por administración',reemplazados],
+   ['Con PDF cargado o reemplazado por administración',reemplazados],
    ...DOCUMENTOS_REPORTE.map(([tipo,nombre])=>[`Falta: ${nombre}`,faltantesPorTipo[tipo]])
   ]);
   resumen.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};});

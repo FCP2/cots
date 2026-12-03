@@ -20,14 +20,17 @@ test('ambas rutas de documentos permanecen detrás de autenticación administrat
 test('la lista de adjuntos consulta solo una inscripción activa',async()=>{
  const original=pool.query,calls=[];
  pool.query=async(sql,params)=>{calls.push({sql,params});
-  return sql.includes('SELECT id FROM inscripciones')?{rows:[{id:42}]}:{rows:[{tipo:'ine_frente',bytes:120000,actualizado_en:'2026-12-01'}]};
+  return sql.includes('SELECT id FROM inscripciones')?{rows:[{id:42}]}:
+   sql.includes('FROM auditoria')?{rows:[{tipo:'ine_reverso'}]}:
+   {rows:[{tipo:'ine_frente',bytes:120000,actualizado_en:'2026-12-01'}]};
  };
  try{
   const out=response();let error;
   await handler('/inscripciones/:id/documentos')({params:{id:'42'}},out.res,e=>{error=e;});
   assert.ifError(error);assert.equal(out.state.body.documentos[0].tipo,'ine_frente');
-  assert.equal(calls.length,2);assert.equal(calls.every(c=>c.params[0]==='42'),true);
+  assert.equal(calls.length,3);assert.equal(calls.every(c=>c.params[0]==='42'),true);
   assert.match(calls[1].sql,/FROM documentos_inscripcion/);
+  assert.deepEqual(out.state.body.revocados,['ine_reverso']);
   assert.equal(out.state.headers['Cache-Control'],'private, no-store');
   calls.length=0;
   const invalid=response();await handler('/inscripciones/:id/documentos')({params:{id:'../42'}},invalid.res,e=>{error=e;});
@@ -116,7 +119,7 @@ test('administración reemplaza un solo PDF, reabre el registro y borra el anter
    usuario:{id:7},get:()=> 'application/pdf'},out.res,e=>{error=e;});
   assert.ifError(error);assert.equal(out.state.body.ok,true);assert.equal(out.state.body.reabierto,true);
   assert.equal(out.state.body.archivo_anterior_eliminado,true);
-  const cambio=calls.find(x=>x.sql.startsWith('UPDATE documentos_inscripcion'));
+  const cambio=calls.find(x=>x.sql.startsWith('INSERT INTO documentos_inscripcion'));
   assert.deepEqual(cambio.params.slice(0,2),['42','ine_frente']);
   assert.deepEqual(await fs.readFile(path.join(carpeta,cambio.params[2])),pdf);
   await assert.rejects(fs.stat(path.join(carpeta,viejo)),{code:'ENOENT'});
@@ -124,6 +127,34 @@ test('administración reemplaza un solo PDF, reabre el registro y borra el anter
   assert.equal(calls.some(x=>x.params?.includes('REEMPLAZAR_DOCUMENTO')),true);
  }finally{
   pool.query=original;pool.connect=oldConnect;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('administración puede reponer un PDF revocado aunque ya no exista su fila',async()=>{
+ const original=pool.connect,oldDir=process.env.PHOTO_STORAGE_DIR;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-reponer-documento-'));
+ process.env.PHOTO_STORAGE_DIR=dir;
+ const pdf=Buffer.from('%PDF-1.4\n'+('reposición\n'.repeat(20))+'%%EOF'),calls=[];
+ pool.connect=async()=>({query:async(sql,params)=>{
+  calls.push({sql,params});
+  if(sql.includes('SELECT id,revisado FROM inscripciones'))return {rows:[{id:42,revisado:false}]};
+  if(sql.includes('SELECT archivo FROM documentos_inscripcion'))return {rows:[]};
+  return {rows:[]};
+ },release(){}});
+ try{
+  const out=response();let error;
+  await putHandler('/inscripciones/:id/documentos/:tipo')({params:{id:'42',tipo:'ine_frente'},body:pdf,
+   usuario:{id:7},get:()=> 'application/pdf'},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.body.ok,true);assert.equal(out.state.body.agregado,true);
+  assert.equal(out.state.body.archivo_anterior_eliminado,null);
+  const alta=calls.find(x=>x.sql.startsWith('INSERT INTO documentos_inscripcion'));
+  assert.deepEqual(alta.params.slice(0,2),['42','ine_frente']);
+  assert.deepEqual(await fs.readFile(path.join(dir,'documentos',alta.params[2])),pdf);
+  assert.equal(calls.some(x=>x.params?.includes('AGREGAR_DOCUMENTO')),true);
+ }finally{
+  pool.connect=original;
   if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
   await fs.rm(dir,{recursive:true,force:true});
  }
@@ -143,7 +174,7 @@ test('un PDF inválido o una falla SQL conserva el archivo vigente',async()=>{
   pool.connect=async()=>({query:async sql=>{
    if(sql.includes('SELECT id,revisado FROM inscripciones'))return {rows:[{id:42,revisado:false}]};
    if(sql.includes('SELECT archivo FROM documentos_inscripcion'))return {rows:[{archivo:viejo}]};
-   if(sql.startsWith('UPDATE documentos_inscripcion'))throw Error('Falla SQL simulada');
+   if(sql.startsWith('INSERT INTO documentos_inscripcion'))throw Error('Falla SQL simulada');
    return {rows:[]};
   },release(){}});
   const pdf=Buffer.from('%PDF-1.4\n'+('datos\n'.repeat(30))+'%%EOF');

@@ -584,42 +584,54 @@ async function verDocumentosAdmin(x,button){
  documentosAdminCargando=true;button.disabled=true;button.setAttribute('aria-busy','true');
  const spinner=document.createElement('span');spinner.className='loader';spinner.setAttribute('aria-hidden','true');button.append(spinner);
  try{
-  const {documentos}=await api(`/api/admin/inscripciones/${x.id}/documentos`);
+  const {documentos,revocados}=await api(`/api/admin/inscripciones/${x.id}/documentos`);
   const lista=$('adminDocumentosLista');lista.replaceChildren();
-  for(const doc of documentos){
-   const etiqueta=nombresDocumentos[doc.tipo];if(!etiqueta)continue;
+  const porTipo=new Map(documentos.map(doc=>[doc.tipo,doc]));
+  const tiposRevocados=new Set(revocados||[]);
+  for(const [tipo,etiqueta] of Object.entries(nombresDocumentos)){
+   const doc=porTipo.get(tipo);
    const item=document.createElement('li');item.className='admin-documento-item';
    const datos=document.createElement('div');const titulo=document.createElement('strong');titulo.textContent=etiqueta;
-   const detalle=document.createElement('small');detalle.textContent=`PDF · ${(doc.bytes/1024/1024).toLocaleString('es-MX',{maximumFractionDigits:1})} MB`;
+   const detalle=document.createElement('small');detalle.textContent=doc
+    ?`PDF · ${(doc.bytes/1024/1024).toLocaleString('es-MX',{maximumFractionDigits:1})} MB`
+    :tiposRevocados.has(tipo)?'Revocado · PDF pendiente':'Sin PDF adjunto';
+   if(!doc)detalle.className='admin-documento-pendiente';
    datos.append(titulo,detalle);
-   const abrir=document.createElement('a');abrir.href=`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`;
-   abrir.target='_blank';abrir.rel='noopener';abrir.className='admin-documento-abrir';abrir.textContent='Abrir PDF';
-   abrir.setAttribute('aria-label',`Abrir PDF de ${etiqueta} de ${nombre(x)}`);
    const acciones=document.createElement('div');acciones.className='admin-documento-acciones';
    const reemplazar=document.createElement('button');reemplazar.type='button';reemplazar.className='admin-documento-reemplazar';
-   reemplazar.textContent='Reemplazar PDF';reemplazar.setAttribute('aria-label',`Reemplazar ${etiqueta} de ${nombre(x)}`);
+   reemplazar.textContent=doc?'Reemplazar PDF':'Adjuntar PDF';
+   reemplazar.setAttribute('aria-label',`${doc?'Reemplazar':'Adjuntar'} ${etiqueta} de ${nombre(x)}`);
    const archivo=document.createElement('input');archivo.type='file';archivo.accept='application/pdf,.pdf';archivo.hidden=true;
    reemplazar.addEventListener('click',()=>archivo.click());
-   archivo.addEventListener('change',()=>{const pdf=archivo.files?.[0];archivo.value='';if(pdf)reemplazarDocumentoAdmin(x,doc,pdf,button);});
-   const revocar=document.createElement('button');revocar.type='button';revocar.className='admin-documento-revocar';
-   revocar.textContent='Revocar PDF';revocar.setAttribute('aria-label',`Revocar ${etiqueta} de ${nombre(x)}`);
-   revocar.addEventListener('click',()=>revocarDocumentoAdmin(x,doc,button));
-   acciones.append(abrir,reemplazar,revocar,archivo);item.append(datos,acciones);lista.append(item);
+   archivo.addEventListener('change',()=>{const pdf=archivo.files?.[0];archivo.value='';if(pdf)reemplazarDocumentoAdmin(x,{tipo},pdf,button,Boolean(doc));});
+   if(doc){
+    const abrir=document.createElement('a');abrir.href=`/api/admin/inscripciones/${x.id}/documentos/${tipo}`;
+    abrir.target='_blank';abrir.rel='noopener';abrir.className='admin-documento-abrir';abrir.textContent='Abrir PDF';
+    abrir.setAttribute('aria-label',`Abrir PDF de ${etiqueta} de ${nombre(x)}`);
+    const revocar=document.createElement('button');revocar.type='button';revocar.className='admin-documento-revocar';
+    revocar.textContent='Revocar PDF';revocar.setAttribute('aria-label',`Revocar ${etiqueta} de ${nombre(x)}`);
+    revocar.addEventListener('click',()=>revocarDocumentoAdmin(x,doc,button));
+    acciones.append(abrir,reemplazar,revocar,archivo);
+   }else acciones.append(reemplazar,archivo);
+   item.append(datos,acciones);lista.append(item);
   }
-  if(!lista.children.length){const item=document.createElement('li');item.textContent='Este registro ya no tiene documentos adjuntos.';lista.append(item);}
   $('adminDocumentosPersona').textContent=nombre(x);
   $('adminDocumentosDialog').showModal();
  }catch(e){aviso(e.message,true);}
  finally{spinner.remove();button.disabled=false;button.removeAttribute('aria-busy');documentosAdminCargando=false;}
 }
-async function reemplazarDocumentoAdmin(x,doc,pdf,button){
- if(!/\.pdf$/i.test(pdf.name)||pdf.size<100||pdf.size>10*1024*1024){aviso('Selecciona un PDF válido de hasta 10 MB.',true);return;}
+async function reemplazarDocumentoAdmin(x,doc,pdf,button,existe){
  const dialog=$('adminDocumentosDialog'),etiqueta=nombresDocumentos[doc.tipo];
+ if(!/\.pdf$/i.test(pdf.name)||pdf.size<100||pdf.size>10*1024*1024){
+  dialog.close();await Swal.fire({...estiloDialogo,showCancelButton:false,icon:'error',title:'PDF no válido',text:'Selecciona un PDF válido de hasta 10 MB.'});
+  dialog.showModal();return;
+ }
  dialog.close();
  const decision=await Swal.fire({...estiloDialogo,icon:'question',iconColor:'#BC955C',
-  title:'Reemplazar documento',
-  text:`Se sustituirá ${etiqueta} de ${nombre(x)} por «${pdf.name}». El PDF anterior se eliminará.${x.revisado?' El registro quedará pendiente de nueva revisión.':''}`,
-  confirmButtonText:'Sí, reemplazar PDF',showLoaderOnConfirm:true,
+  title:existe?'Reemplazar documento':'Adjuntar documento',
+  text:existe?`Se sustituirá ${etiqueta} de ${nombre(x)} por «${pdf.name}». El PDF anterior se eliminará.${x.revisado?' El registro quedará pendiente de nueva revisión.':''}`
+   :`Se adjuntará ${etiqueta} de ${nombre(x)} desde «${pdf.name}».${x.revisado?' El registro quedará pendiente de nueva revisión.':''}`,
+  confirmButtonText:existe?'Sí, reemplazar PDF':'Sí, adjuntar PDF',showLoaderOnConfirm:true,
   preConfirm:async()=>{
    try{return await api(`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`,{method:'PUT',headers:{'Content-Type':'application/pdf'},body:pdf});}
    catch(error){Swal.showValidationMessage(error.message);return false;}
@@ -627,7 +639,7 @@ async function reemplazarDocumentoAdmin(x,doc,pdf,button){
  if(!decision.isConfirmed){dialog.showModal();return;}
  await cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos);
  await verDocumentosAdmin(x,button);
- if(dialog.open)$('adminDocumentosPersona').textContent=`${nombre(x)} · PDF reemplazado${decision.value.archivo_anterior_eliminado?'':' · archivo anterior pendiente de limpieza'}`;
+ if(dialog.open)$('adminDocumentosPersona').textContent=`${nombre(x)} · ${decision.value.agregado?'PDF adjuntado':'PDF reemplazado'}${existe&&!decision.value.archivo_anterior_eliminado?' · archivo anterior pendiente de limpieza':''}`;
 }
 async function revocarDocumentoAdmin(x,doc,button){
  const dialog=$('adminDocumentosDialog'),etiqueta=nombresDocumentos[doc.tipo];
@@ -648,7 +660,7 @@ async function revocarDocumentoAdmin(x,doc,button){
 }
 function botonAdjuntos(x){
  const button=document.createElement('button');button.type='button';button.className='registro-adjuntos';
- button.setAttribute('aria-label',`Ver ${x.documentos_count} archivos adjuntos de ${nombre(x)}`);
+ button.setAttribute('aria-label',`Gestionar documentos de ${nombre(x)} · ${x.documentos_count} PDF adjuntos`);
  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg');
  icon.setAttribute('viewBox','0 0 24 24');icon.setAttribute('fill','none');icon.setAttribute('stroke','currentColor');
  icon.setAttribute('stroke-width','1.8');icon.setAttribute('stroke-linecap','round');icon.setAttribute('stroke-linejoin','round');icon.setAttribute('aria-hidden','true');
@@ -682,7 +694,7 @@ function renderInscritos(){
    const eliminar=botonAccion('Eliminar','delete',()=>eliminarInscripcion(x).catch(e=>aviso(e.message,true)));
    eliminar.setAttribute('aria-label',`Eliminar inscripción de ${nombre(x)}`);
    const grupo=document.createElement('div');grupo.className='registro-acciones';grupo.append(ver);
-   if(Number(x.documentos_count)>0)grupo.append(botonAdjuntos(x));
+   if(Number(x.documentos_count)>0||x.version_captura)grupo.append(botonAdjuntos(x));
    {
     const revision=document.createElement('button');revision.type='button';revision.className='registro-revision';
     revision.textContent=x.revisado?'✓ Revisado':Number(x.documentos_count)>0?'✓ Revisar':'✓ Pendiente';revision.setAttribute('aria-pressed',String(Boolean(x.revisado)));

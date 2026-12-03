@@ -16,7 +16,7 @@ test('control Excel incluye revocados sin aprobación previa y señala PDF pendi
  },{
   id:'43',nombre_completo:'Juan Gómez Ruiz',invitador_nombre:'Responsable',distrito_numero:17,
   seccion_electoral:'0043',creado_en:'2026-12-03T11:00:00Z',revisado:false,
-  documentos:['ine_frente'],aprobado_alguna_vez:false,pdf_reemplazados:['ine_frente']
+  documentos:['ine_frente'],aprobado_alguna_vez:false,pdf_intervenidos:['ine_frente']
  }]};};
  try{
   let data,headers,error;
@@ -25,7 +25,7 @@ test('control Excel incluye revocados sin aprobación previa y señala PDF pendi
   assert.match(calls[0].sql,/s\.eliminado_en IS NULL AND s\.version_captura IS NOT NULL/);
   assert.match(calls[0].sql,/accion='APROBAR_REVISION'/);
   assert.match(calls[0].sql,/s\.revisado=true OR COALESCE\(historial\.aprobado_alguna_vez,false\)/);
-  assert.match(calls[0].sql,/historial\.pdf_revocados IS NOT NULL OR historial\.pdf_reemplazados IS NOT NULL/);
+  assert.match(calls[0].sql,/historial\.pdf_revocados IS NOT NULL OR historial\.pdf_intervenidos IS NOT NULL/);
   const book=new ExcelJS.Workbook();await book.xlsx.load(data);
   const sheet=book.getWorksheet('Estado de documentos'),resumen=book.getWorksheet('Resumen');
   assert.equal(sheet.getCell('B2').value,'María Pérez López');
@@ -34,7 +34,7 @@ test('control Excel incluye revocados sin aprobación previa y señala PDF pendi
   assert.match(sheet.getCell('Q2').value,/INE trasera/);
   assert.equal(sheet.getCell('G2').value,'En revisión · PDF revocado');
   assert.equal(sheet.getCell('R2').value,'INE trasera');
-  assert.equal(sheet.getCell('G3').value,'En revisión · PDF reemplazado');
+  assert.equal(sheet.getCell('G3').value,'En revisión · PDF actualizado');
   assert.equal(sheet.getCell('S3').value,'INE frontal');
   assert.equal(resumen.getCell('B2').value,2);
   assert.equal(resumen.getCell('B7').value,2);

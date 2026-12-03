@@ -389,6 +389,7 @@ body:has(#loginVista:not(.hidden)) > header {
 .admin-documento-item { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; padding:.85rem 1rem; border:1px solid #eee4d8; border-radius:.7rem; background:#fff; }
 .admin-documento-item strong { display:block; color:#4e1223; font-size:.9rem; }
 .admin-documento-item small { display:block; margin-top:.25rem; color:#675d59; }
+.admin-documento-item .admin-documento-pendiente { color:#9c2333; font-weight:700; }
 .admin-documento-acciones { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
 .admin-documento-abrir { display:inline-flex; align-items:center; min-block-size:2.5rem; padding:.45rem .8rem; border-radius:.5rem; background:#691c32; color:white; font-size:.8rem; font-weight:700; text-decoration:none; }
 .admin-documento-abrir:hover { background:#4e1223; }
