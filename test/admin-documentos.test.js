@@ -83,18 +83,35 @@ test('revocar un PDF borra solo su referencia y archivo; si estaba revisado reab
  pool.query=async()=>({rows:[]});
  try{
   const out=response();let error;
-  await deleteHandler('/inscripciones/:id/documentos/:tipo')({params:{id:'42',tipo:'ine_frente'},usuario:{id:7}},out.res,e=>{error=e;});
+  await deleteHandler('/inscripciones/:id/documentos/:tipo')({params:{id:'42',tipo:'ine_frente'},body:{observacion:'La imagen frontal está borrosa.'},usuario:{id:7}},out.res,e=>{error=e;});
   assert.ifError(error);assert.equal(out.state.body.ok,true);assert.equal(out.state.body.reabierto,true);
   assert.equal(out.state.body.archivo_eliminado,true);
   assert.deepEqual(calls.find(x=>x.sql.includes('DELETE FROM documentos_inscripcion')).params,['42','ine_frente']);
   assert.equal(calls.some(x=>x.sql.includes('SET revisado=false')),true);
   assert.equal(calls.some(x=>x.sql.includes('REVOCAR_DOCUMENTO')||x.params?.includes('REVOCAR_DOCUMENTO')),true);
+  const auditoria=calls.find(x=>x.params?.includes('REVOCAR_DOCUMENTO'));
+  assert.equal(JSON.parse(auditoria.params[4]).observacion,'La imagen frontal está borrosa.');
   await assert.rejects(fs.stat(path.join(carpeta,archivo)),{code:'ENOENT'});
  }finally{
   pool.query=original;pool.connect=oldConnect;
   if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
   await fs.rm(dir,{recursive:true,force:true});
  }
+});
+
+test('revocar sin observación rechaza la solicitud antes de modificar el registro',async()=>{
+ const original=pool.connect;let conexiones=0;
+ pool.connect=async()=>{conexiones++;throw Error('No debería consultar la base');};
+ try{
+  const route=deleteHandler('/inscripciones/:id/documentos/:tipo');
+  for(const body of [{},{observacion:'   '},{observacion:'mal'},
+   {observacion:'Motivo válido',campo_extra:'no permitido'}]){
+   const out=response();let error;
+   await route({params:{id:'42',tipo:'ine_frente'},body,usuario:{id:7}},out.res,e=>{error=e;});
+   assert.ifError(error);assert.equal(out.state.status,400);
+  }
+  assert.equal(conexiones,0);
+ }finally{pool.connect=original;}
 });
 
 test('administración reemplaza un solo PDF, reabre el registro y borra el anterior tras confirmar',async()=>{

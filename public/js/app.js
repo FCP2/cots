@@ -647,9 +647,15 @@ async function revocarDocumentoAdmin(x,doc,button){
  const decision=await Swal.fire({...estiloDialogo,icon:'warning',iconColor:'#BC955C',
   title:'Revocar documento',
   text:`Se quitará ${etiqueta} de ${nombre(x)}. El archivo dejará de estar disponible y la persona podrá subir uno corregido.${x.revisado?' El registro se reabrirá para edición.':''}`,
+  input:'textarea',inputLabel:'Observaciones · motivo de revocación',
+  inputPlaceholder:'Explica qué debe corregirse en este documento…',
+  inputAttributes:{maxlength:'1000',rows:'4',required:'required','aria-required':'true'},
+  customClass:{...estiloDialogo.customClass,input:'cots-dialog-textarea'},
   confirmButtonText:'Sí, revocar PDF',showLoaderOnConfirm:true,
   preConfirm:async()=>{
-   try{return await api(`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`,{method:'DELETE'});}
+   const observacion=Swal.getInput()?.value.trim()||'';
+   if(observacion.length<5){Swal.showValidationMessage('Escribe una observación de al menos 5 caracteres.');return false;}
+   try{return await api(`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`,{method:'DELETE',body:JSON.stringify({observacion})});}
    catch(error){Swal.showValidationMessage(error.message);return false;}
   }});
  if(!decision.isConfirmed){dialog.showModal();return;}
