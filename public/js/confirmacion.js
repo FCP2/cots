@@ -17,7 +17,7 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
  const panes=['confirmCodigoPane','confirmIdentidadPane','confirmFichaPane'];
  function message(value,error=false){const box=el('confirmMessage');box.textContent=value;box.classList.toggle('hidden',!value);box.classList.toggle('is-error',error);if(value)box.scrollIntoView({block:'nearest'});}
  function step(n){panes.forEach((id,i)=>el(id).classList.toggle('hidden',i!==n));[1,2,3].forEach(v=>{const item=el(`confirmStep${v}`),active=v===n+1;item.classList.toggle('active',active);if(active)item.setAttribute('aria-current','step');else item.removeAttribute('aria-current');});el('confirmSteps').classList.remove('hidden');el('confirmSuccessPane').classList.add('hidden');el('confirmPreviewPane').classList.add('hidden');el('confirmRevisar').setAttribute('aria-expanded','false');message('');}
- async function request(url,opts={}){const res=await fetch(url,{credentials:'same-origin',cache:'no-store',...opts});const data=await res.json().catch(()=>({}));if(!res.ok){const error=Error(data.error||'No se pudo completar la solicitud.');error.status=res.status;error.opciones=data.opciones;throw error;}return data;}
+ async function request(url,opts={}){const res=await fetch(url,{credentials:'same-origin',cache:'no-store',...opts});const data=await res.json().catch(()=>({}));if(!res.ok){const error=Error(data.error||'No se pudo completar la solicitud.');error.status=res.status;error.opciones=data.opciones;error.codigo=data.codigo;throw error;}return data;}
  async function json(url,body,method='POST'){return request(url,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});}
  function loading(button,on,label='Procesando...'){
   if(on){button.dataset.original=button.textContent;button.disabled=true;button.setAttribute('aria-busy','true');button.replaceChildren();const spinner=document.createElement('span');spinner.className='loader';spinner.setAttribute('aria-hidden','true');button.append(spinner,document.createTextNode(' '+label));}
@@ -139,7 +139,7 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
  function preview(){renderPreview();
   el('confirmPreviewPane').classList.remove('hidden');el('confirmRevisar').setAttribute('aria-expanded','true');el('confirmPreviewPane').scrollIntoView({block:'start',behavior:'smooth'});
  }
- async function loadFicha({preservarFoto=false}={}){const data=await request('/api/confirmacion/ficha');await cargarDistritos();
+ async function loadFicha({preservarFoto=false}={}){const data=await request('/api/confirmacion/ficha');if(data.registro.revisado)throw Error('Este registro ya fue revisado y cerrado por administración. Solicita apoyo al administrador si necesitas corregirlo.');await cargarDistritos();
   if(!preservarFoto)el('confirmFoto').value='';nuevoIniciado=false;registro=data.registro;
   if(!preservarFoto)el('confirmFichaForm').reset();configurarModo(false);experiencias=data.experiencias.map(x=>({...x}));if(!experiencias.length)experiencias=[experienciaVacia()];displayData(el('confirmDatos'));
   const form=el('confirmFichaForm');
@@ -222,7 +222,7 @@ if(new URLSearchParams(location.search).get('confirmar')==='registro'){
      try{await json('/api/confirmacion/identificar',{codigo_invitacion:codigo,...identidad,inscripcion_id:seleccion.value});await loadFicha();}
      catch(retryError){message(retryError.message,true);}
     }
-   }else message(Array.isArray(err.opciones)?err.message:err.status===409?'No encontramos un registro único con esos datos. Revísalos o utiliza «Registrarme desde cero» si tu código está vigente.':err.message,true);
+   }else message(err.codigo==='REGISTRO_REVISADO'||Array.isArray(err.opciones)?err.message:err.status===409?'No encontramos un registro único con esos datos. Revísalos o utiliza «Registrarme desde cero» si tu código está vigente.':err.message,true);
   }finally{busy=false;loading(button,false);}
  });
  el('confirmNuevo').addEventListener('click',async()=>{if(busy||!permiteNuevo)return;busy=true;loading(el('confirmNuevo'),true,'Preparando...');

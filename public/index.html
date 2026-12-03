@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261201-textos-confirmacion">
+  <link rel="stylesheet" href="/css/styles.css?v=20261203-revision-humana">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -333,8 +333,9 @@
   </section>
   <section id="panelFichas" class="hidden space-y-5" hidden aria-labelledby="tituloReporteFichas">
    <div class="card"><h3 id="tituloReporteFichas" class="font-extrabold text-lg text-guinda">Reporte general de fichas curriculares con documentación</h3>
-    <p class="text-sm text-slate-600 mt-1">Selecciona el horario del corte según la última carga o actualización de PDF de cada registro. Si sus documentos cambian después de un corte, volverá a aparecer en el siguiente con sus archivos vigentes. El ZIP incluye LayoutCotRefuerzo.xlsx en la raíz y, por distrito y sección, una carpeta por registro con su ficha curricular y una subcarpeta de documentos. Los nombres se normalizan sin cambiar la ortografía capturada; las grafías parecidas se señalan en una hoja de revisión.</p>
+    <p id="fichasDescripcion" class="text-sm text-slate-600 mt-1">Selecciona el horario del corte según la última carga o actualización de PDF de cada registro. Si sus documentos cambian después de un corte, volverá a aparecer en el siguiente con sus archivos vigentes. El ZIP incluye LayoutCotRefuerzo.xlsx en la raíz y, por distrito y sección, una carpeta por registro con su ficha curricular y una subcarpeta de documentos. Los nombres se normalizan sin cambiar la ortografía capturada; las grafías parecidas se señalan en una hoja de revisión.</p>
     <form id="reporteFichasForm" class="report-fichas-form mt-4" aria-labelledby="tituloReporteFichas">
+     <label><span class="label">Tipo de corte</span><select id="fichasTipoCorte" class="field"><option value="documentos">Documentos cargados o actualizados</option><option value="revisadas">Entrega final · revisión aprobada</option></select></label>
      <label><span class="label">Desde · fecha y hora</span><input id="fichasDesde" name="desde" type="datetime-local" class="field" required></label>
      <label><span class="label">Hasta · fecha y hora</span><input id="fichasHasta" name="hasta" type="datetime-local" class="field" required></label>
      <button id="consultarFichas" class="btn-primary" type="submit">Consultar registros con documentos</button>
@@ -361,6 +362,6 @@
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261202-cortes-documentos"></script>
-<script defer src="/js/confirmacion.js?v=20261202-fichas-coincidentes"></script>
+<script defer src="/js/app.js?v=20261203-revision-humana"></script>
+<script defer src="/js/confirmacion.js?v=20261203-revision-humana"></script>
 </body></html>

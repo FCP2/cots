@@ -435,7 +435,8 @@ let filtroFichas=null,revisionFichas=[],ultimoCorteCargado=false;
 const fechaLocal=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}T${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
 const fechaCorte=date=>new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'short'}).format(new Date(date));
 async function cargarUltimoCorte(actualizarDesde=false){
- const {ultimo}=await api('/api/admin/reportes/fichas/ultimo-corte');
+ const revisadas=$('fichasTipoCorte').value==='revisadas';
+ const {ultimo}=await api('/api/admin/reportes/fichas/ultimo-corte'+(revisadas?'?revisadas=true':''));
  if(ultimo?.detalle?.hasta){
   $('fichasUltimoCorte').textContent=`Último corte completado: ${fechaCorte(ultimo.detalle.desde)} a ${fechaCorte(ultimo.detalle.hasta)} · ${ultimo.detalle.registros} registros · ${ultimo.detalle.documentos} PDF.`;
   if(actualizarDesde)$('fichasDesde').value=fechaLocal(new Date(ultimo.detalle.hasta));
@@ -444,12 +445,19 @@ async function cargarUltimoCorte(actualizarDesde=false){
 }
 const inicioAyer=new Date();inicioAyer.setDate(inicioAyer.getDate()-1);inicioAyer.setHours(0,0,0,0);
 $('fichasDesde').value=fechaLocal(inicioAyer);$('fichasHasta').value=fechaLocal(new Date());
+$('fichasTipoCorte').addEventListener('change',()=>{
+ const final=$('fichasTipoCorte').value==='revisadas';
+ $('fichasDescripcion').textContent=final?'El corte final usa la fecha y hora en que administración aprobó cada registro. Solo incluye registros activos, revisados y con documentos PDF. Cada ZIP contiene el layout, las fichas y sus PDF organizados por distrito y sección. Si reabres y apruebas un registro de nuevo, aparecerá en un corte posterior.':'Selecciona el horario del corte según la última carga o actualización de PDF de cada registro. Si sus documentos cambian después de un corte, volverá a aparecer en el siguiente con sus archivos vigentes. El ZIP incluye LayoutCotRefuerzo.xlsx y las fichas con sus PDF por distrito y sección.';
+ $('consultarFichas').textContent=final?'Consultar registros revisados':'Consultar registros con documentos';
+ $('fichasUltimoCorte').textContent='Consultando último corte…';
+ filtroFichas=null;view('fichasResultado',false);cargarUltimoCorte(true).catch(err=>aviso(err.message,true));
+});
 $('reporteFichasForm').addEventListener('input',()=>{filtroFichas=null;view('fichasResultado',false);});
 $('reporteFichasForm').addEventListener('submit',async e=>{
  e.preventDefault();if(!e.target.reportValidity()||$('consultarFichas').disabled)return;
  const desde=new Date($('fichasDesde').value),hasta=new Date($('fichasHasta').value);
  if(!Number.isFinite(+desde)||!Number.isFinite(+hasta)||desde>=hasta){aviso('El fin del corte debe ser posterior al inicio.',true);return;}
- const filtro={documentadas:'true',desde:desde.toISOString(),hasta:hasta.toISOString()};
+ const filtro={documentadas:'true',...( $('fichasTipoCorte').value==='revisadas'?{revisadas:'true'}:{}),desde:desde.toISOString(),hasta:hasta.toISOString()};
  botonCargando($('consultarFichas'),true,'Consultando...');
  try{
   $('fichasDescargaEstado').textContent='';
@@ -496,7 +504,7 @@ $('descargarFichas').addEventListener('click',async()=>{
    blob=new Blob(chunks,{type:'application/zip'});
   }else blob=await response.blob();
   const url=URL.createObjectURL(blob),link=document.createElement('a');
-  link.href=url;link.download=`fichas-curriculares-${new Date().toISOString().slice(0,10)}.zip`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  link.href=url;link.download=`${filtroFichas.revisadas?'fichas-revisadas':'fichas-curriculares'}-${new Date().toISOString().slice(0,10)}.zip`;document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   estado.textContent=`ZIP listo: ${total||'las'} fichas con documentos y LayoutCotRefuerzo.xlsx.`;
   await cargarUltimoCorte(true).catch(()=>{});
  }catch(err){estado.textContent='La descarga no terminó.';aviso(err.message,true);}finally{botonCargando(button,false);}
@@ -593,6 +601,20 @@ function botonAdjuntos(x){
  icon.append(path);const count=document.createElement('span');count.textContent=String(x.documentos_count);
  button.append(icon,count);button.addEventListener('click',()=>verDocumentosAdmin(x,button));return button;
 }
+async function cambiarRevision(x,button){
+ const aprobar=!x.revisado;
+ const decision=await Swal.fire({...estiloDialogo,
+  title:aprobar?'Aprobar revisión del registro':'Reabrir registro para correcciones',
+  text:aprobar?`Confirma que revisaste la ficha y los PDF de ${nombre(x)}. Al aprobar, la persona ya no podrá modificar este registro y entrará en el corte final por fecha de aprobación.`:`Al reabrir el registro de ${nombre(x)}, la persona podrá actualizar sus datos y documentos. Saldrá de los cortes finales pendientes hasta que lo apruebes otra vez.`,
+  icon:aprobar?'question':'warning',iconColor:'#BC955C',confirmButtonText:aprobar?'Aprobar y cerrar':'Reabrir registro'});
+ if(!decision.isConfirmed)return;
+ botonCargando(button,true,'Guardando...');
+ try{
+  await api(`/api/admin/inscripciones/${x.id}/revision`,{method:'PATCH',body:JSON.stringify({revisado:aprobar})});
+  await cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos);
+  aviso(aprobar?'Registro aprobado y cerrado para edición.':'Registro reabierto para correcciones.');
+ }catch(e){aviso(e.message,true);}finally{if(button.isConnected)botonCargando(button,false);}
+}
 function renderInscritos(){
  const {col,dir}=ordenInscritos;
  const body=$('tablaInscritos');body.replaceChildren();
@@ -605,6 +627,14 @@ function renderInscritos(){
    eliminar.setAttribute('aria-label',`Eliminar inscripción de ${nombre(x)}`);
    const grupo=document.createElement('div');grupo.className='registro-acciones';grupo.append(ver);
    if(Number(x.documentos_count)>0)grupo.append(botonAdjuntos(x));
+   {
+    const revision=document.createElement('button');revision.type='button';revision.className='registro-revision';
+    revision.textContent=x.revisado?'✓ Revisado':Number(x.documentos_count)>0?'✓ Revisar':'✓ Pendiente';revision.setAttribute('aria-pressed',String(Boolean(x.revisado)));
+    revision.disabled=!x.revisado&&Number(x.documentos_count)===0;
+    if(revision.disabled)revision.title='Aún no tiene documentos PDF para revisar.';
+    revision.setAttribute('aria-label',`${x.revisado?'Reabrir revisión':'Aprobar revisión'} de ${nombre(x)}`);
+    revision.addEventListener('click',()=>cambiarRevision(x,revision));grupo.append(revision);
+   }
    grupo.append(eliminar);acciones.append(grupo);body.append(tr);}
  if(!inscripciones.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.className='p-4 text-center text-slate-500';td.textContent='No hay inscripciones para mostrar.';tr.append(td);body.append(tr);}
  document.querySelectorAll('#contenedorInscritos th[data-col]').forEach(th=>{

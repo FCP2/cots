@@ -27,6 +27,11 @@ const FALLA='No se pudo identificar un registro único con esos datos. Consulta 
 const CODIGO_INVALIDO='Código de invitación no disponible.';
 const fileDir=()=>process.env.PHOTO_STORAGE_DIR&&path.isAbsolute(process.env.PHOTO_STORAGE_DIR)?process.env.PHOTO_STORAGE_DIR:process.env.NODE_ENV==='production'?null:path.join(__dirname,'../private/fotos');
 const DOCUMENTOS=new Set(['ine_frente','ine_reverso','acta_nacimiento','comprobante_domicilio','estado_cuenta','constancia_fiscal','curp_actualizada']);
+const BLOQUEADO='Este registro ya fue revisado y cerrado por administración. Solicita apoyo al administrador si necesitas corregirlo.';
+async function puedeEditar(c,id){
+ const {rows}=await c.query('SELECT revisado FROM inscripciones WHERE id=$1 AND eliminado_en IS NULL FOR UPDATE',[id]);
+ return rows.length>0&&!rows[0].revisado;
+}
 function tipoImagen(buffer){
  if(buffer.length>=3&&buffer.subarray(0,3).equals(Buffer.from([0xff,0xd8,0xff])))return {mime:'image/jpeg',ext:'jpg'};
  if(buffer.length>=8&&buffer.subarray(0,8).equals(Buffer.from([137,80,78,71,13,10,26,10])))return {mime:'image/png',ext:'png'};
@@ -143,7 +148,7 @@ router.post('/identificar',limit({max:8,windowMs:900000}),async(req,res,next)=>{
   const inv=await invitacion(p.data.codigo_invitacion);
   if(!inv)return res.status(403).json({error:CODIGO_INVALIDO});
   // El código acota la búsqueda. Nunca se elige automáticamente entre dos coincidencias.
-  const {rows}=await pool.query(`SELECT id,nombre,apellido_paterno,apellido_materno,seccion_electoral,curp,creado_en,
+  const {rows}=await pool.query(`SELECT id,nombre,apellido_paterno,apellido_materno,seccion_electoral,curp,creado_en,revisado,
     EXISTS(SELECT 1 FROM fichas_curriculares f WHERE f.inscripcion_id=inscripciones.id AND f.foto_archivo IS NOT NULL) AS tiene_foto
    FROM inscripciones WHERE invitacion_id=$1 AND eliminado_en IS NULL
     AND version_captura IS NOT NULL
@@ -161,6 +166,7 @@ router.post('/identificar',limit({max:8,windowMs:900000}),async(req,res,next)=>{
   });
   const elegido=p.data.inscripcion_id?match.find(r=>String(r.id)===p.data.inscripcion_id):match[0];
   if(!elegido||(!p.data.inscripcion_id&&match.length!==1))return res.status(409).json({error:FALLA});
+  if(elegido.revisado)return res.status(409).json({error:BLOQUEADO,codigo:'REGISTRO_REVISADO'});
   const raw=token();
   await pool.query(`INSERT INTO sesiones_confirmacion(token_hash,inscripcion_id,vence_en)
    VALUES($1,$2,now()+interval '2 hours')`,[hashToken(raw),elegido.id]);
@@ -170,7 +176,7 @@ router.post('/identificar',limit({max:8,windowMs:900000}),async(req,res,next)=>{
 });
 router.get('/ficha',autenticar,async(req,res,next)=>{
  try{
-  const {rows}=await pool.query(`SELECT r.nombre,r.apellido_paterno,r.apellido_materno,r.curp,r.rfc,r.homoclave,
+  const {rows}=await pool.query(`SELECT r.nombre,r.apellido_paterno,r.apellido_materno,r.curp,r.rfc,r.homoclave,r.revisado,
    r.edad,r.telefono,r.correo_electronico,r.distrito_numero,r.id_municipio,d.cabecera,r.seccion_electoral,
    r.referente_nombre,r.referente_apellido_paterno,r.referente_apellido_materno,r.version_captura,
    a.fecha_nacimiento,a.sexo,a.nacionalidad,a.calle,a.numero_exterior,a.numero_interior,a.colonia,a.codigo_postal,
@@ -196,6 +202,7 @@ router.put('/ficha',autenticar,async(req,res,next)=>{
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
+  if(!await puedeEditar(c,req.inscripcionId)){await c.query('ROLLBACK');return res.status(409).json({error:BLOQUEADO});}
   const v=p.data,nivel=v.nivel_estudios==='otro'?v.otro_nivel:v.nivel_estudios;
   await c.query(`INSERT INTO fichas_curriculares(inscripcion_id,nivel_estudios,estatus_estudios,cursos,sin_experiencia_laboral)
    VALUES($1,$2,$3,$4,$5) ON CONFLICT(inscripcion_id) DO UPDATE SET
@@ -217,9 +224,10 @@ router.put('/completar',autenticar,async(req,res,next)=>{
  const c=await pool.connect();
  try{
   await c.query('BEGIN');
-  const found=await c.query(`SELECT s.id,a.datos_bancarios_cifrados FROM inscripciones s
+  const found=await c.query(`SELECT s.id,s.revisado,a.datos_bancarios_cifrados FROM inscripciones s
    LEFT JOIN datos_refuerzo_inscripcion a ON a.inscripcion_id=s.id
    WHERE s.id=$1 AND s.version_captura IS NOT NULL AND s.eliminado_en IS NULL FOR UPDATE OF s`,[req.inscripcionId]);
+  if(found.rows[0]?.revisado){await c.query('ROLLBACK');return res.status(409).json({error:BLOQUEADO});}
   if(!found.rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'El registro ya no está disponible.'});}
   const cambiaBanco=Boolean(a.banco||a.clabe_interbancaria||a.cuenta_bancaria||a.sucursal_bancaria||a.titular);
   let datosBancarios=found.rows[0].datos_bancarios_cifrados;
@@ -272,6 +280,7 @@ router.put('/foto',autenticar,express.raw({type:['image/jpeg','image/png','image
   let previous=null;
   try{
    await c.query('BEGIN');
+   if(!await puedeEditar(c,req.inscripcionId)){await c.query('ROLLBACK');await fs.unlink(path.join(dir,filename));return res.status(409).json({error:BLOQUEADO});}
    const {rows}=await c.query('SELECT foto_archivo FROM fichas_curriculares WHERE inscripcion_id=$1 FOR UPDATE',[req.inscripcionId]);
    if(!rows.length){await c.query('ROLLBACK');await fs.unlink(path.join(dir,filename));return res.status(409).json({error:'Guarda primero la ficha para subir la foto.'});}
    previous=rows[0].foto_archivo;
@@ -315,6 +324,7 @@ router.put('/documentos/:tipo',autenticar,express.raw({type:'application/pdf',li
   await fs.mkdir(dir,{recursive:true});
   await fs.writeFile(path.join(dir,archivo),data,{flag:'wx',mode:0o600});
   c=await pool.connect();await c.query('BEGIN');
+  if(!await puedeEditar(c,req.inscripcionId)){await c.query('ROLLBACK');await fs.unlink(path.join(dir,archivo));return res.status(409).json({error:BLOQUEADO});}
   const old=await c.query('SELECT archivo FROM documentos_inscripcion WHERE inscripcion_id=$1 AND tipo=$2 FOR UPDATE',[req.inscripcionId,tipo]);
   anterior=old.rows[0]?.archivo;
   await c.query(`INSERT INTO documentos_inscripcion(inscripcion_id,tipo,archivo,bytes) VALUES($1,$2,$3,$4)

@@ -28,6 +28,11 @@
   .registro-adjuntos:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
   .registro-adjuntos:disabled { opacity:.65; cursor:wait; }
   .registro-adjuntos svg { inline-size:1rem; block-size:1rem; flex:none; }
+  .registro-revision { display:inline-flex; align-items:center; justify-content:center; gap:.25rem; min-block-size:2rem; padding:.3rem .55rem; border:1px solid #bc955c; border-radius:.5rem; color:#691c32; background:#faf8f5; font-size:.75rem; font-weight:800; white-space:nowrap; }
+  .registro-revision:hover { background:color-mix(in srgb,#ddc9a3 35%,#faf8f5); }
+  .registro-revision[aria-pressed="true"] { border-color:#3b8060; background:#e5f3e9; color:#205638; }
+  .registro-revision:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
+  .registro-revision:disabled { opacity:.6; cursor:wait; }
   .invitation-scroll { @apply overflow-auto; }
   .invitation-scroll.is-scrollable { overscroll-behavior: contain; scrollbar-gutter: stable; }
   .invitation-scroll thead th { @apply sticky top-0 z-10 bg-guinda; }

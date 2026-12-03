@@ -189,7 +189,7 @@ router.get('/inscripciones',async(req,res,next)=>{
   const {rows}=await pool.query(`SELECT s.id,s.nombre,s.apellido_paterno,s.apellido_materno,s.edad,
     s.telefono,s.correo_electronico,s.distrito_numero,s.seccion_electoral,
     s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,
-    s.creado_en,s.invitacion_id,i.invitador_nombre,
+    s.creado_en,s.invitacion_id,s.revisado,s.revisado_en,i.invitador_nombre,
     COALESCE(substring(s.curp,1,4)||'**********'||right(s.curp,4),'No proporcionada') AS curp_mascarada,
     d.cabecera,
     (SELECT count(*)::int FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_count
@@ -214,6 +214,28 @@ router.get('/inscripciones/:id/ficha',async(req,res,next)=>{
    FROM experiencias_laborales WHERE inscripcion_id=$1 ORDER BY orden`,[req.params.id]);
   res.set('Cache-Control','private, no-store').json({registro:rows[0],experiencias:experiencias.rows});
  }catch(e){next(e);}
+});
+router.patch('/inscripciones/:id/revision',async(req,res,next)=>{
+ if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Inscripción no válida'});
+ const parsed=z.object({revisado:z.boolean()}).strict().safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:'Indica el estado de revisión.'});
+ let c;
+ try{
+  c=await pool.connect();await c.query('BEGIN');
+  const {rows}=await c.query('SELECT id,revisado,version_captura FROM inscripciones WHERE id=$1 AND eliminado_en IS NULL FOR UPDATE',[req.params.id]);
+  if(!rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'Registro no encontrado.'});}
+  if(parsed.data.revisado&&!rows[0].version_captura){await c.query('ROLLBACK');return res.status(409).json({error:'Este registro no tiene ficha curricular para revisar.'});}
+  if(parsed.data.revisado){
+   const docs=await c.query('SELECT EXISTS(SELECT 1 FROM documentos_inscripcion WHERE inscripcion_id=$1) AS disponibles',[req.params.id]);
+   if(!docs.rows[0].disponibles){await c.query('ROLLBACK');return res.status(409).json({error:'El registro aún no tiene documentos PDF para revisar.'});}
+  }
+  if(rows[0].revisado===parsed.data.revisado){await c.query('ROLLBACK');return res.status(409).json({error:'El estado de revisión ya cambió. Actualiza la tabla.'});}
+  const actualizado=await c.query(`UPDATE inscripciones SET revisado=$2,revisado_en=CASE WHEN $2 THEN now() ELSE NULL END,
+   revisado_por=CASE WHEN $2 THEN $3 ELSE NULL END WHERE id=$1 RETURNING revisado,revisado_en`,
+   [req.params.id,parsed.data.revisado,req.usuario.id]);
+  await audit(c,req.usuario.id,parsed.data.revisado?'APROBAR_REVISION':'REABRIR_REVISION','inscripciones',req.params.id);
+  await c.query('COMMIT');res.set('Cache-Control','no-store').json({ok:true,...actualizado.rows[0]});
+ }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});next(e);}finally{c?.release();}
 });
 router.get('/inscripciones/:id/documentos',async(req,res,next)=>{
  if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Inscripción no válida'});
@@ -410,42 +432,44 @@ router.get('/reportes/inscripciones.xlsx',async(req,res,next)=>{
   res.send(Buffer.from(await book.xlsx.writeBuffer()));
  }catch(e){next(e);}
 });
-const rangoFichasBase=z.object({desde:z.string().datetime({offset:true}).optional(),hasta:z.string().datetime({offset:true}).optional(),documentadas:z.literal('true').optional()}).strict();
-const rangoValido=v=>Boolean(v.desde&&v.hasta&&(v.documentadas==='true'?new Date(v.desde)<new Date(v.hasta):new Date(v.desde)<=new Date(v.hasta)));
+const rangoFichasBase=z.object({desde:z.string().datetime({offset:true}).optional(),hasta:z.string().datetime({offset:true}).optional(),documentadas:z.literal('true').optional(),revisadas:z.literal('true').optional()}).strict();
+const rangoValido=v=>Boolean(v.desde&&v.hasta&&(v.documentadas==='true'?new Date(v.desde)<new Date(v.hasta):new Date(v.desde)<=new Date(v.hasta))&&(!v.revisadas||v.documentadas==='true'));
 const rangoFichas=rangoFichasBase.refine(rangoValido);
-async function ultimoCorteDocumentos(){
+async function ultimoCorteDocumentos(revisadas=false){
  const {rows}=await pool.query(`SELECT detalle,creado_en FROM auditoria
-  WHERE accion='REPORTE_FICHAS_CORTE' ORDER BY creado_en DESC,id DESC LIMIT 1`);
+  WHERE accion=$1 ORDER BY creado_en DESC,id DESC LIMIT 1`,[revisadas?'REPORTE_FICHAS_REVISADAS_CORTE':'REPORTE_FICHAS_CORTE']);
  return rows[0]||null;
 }
 async function validarCortePosterior(rango){
  if(rango.documentadas!=='true')return null;
- const ultimo=await ultimoCorteDocumentos();
+ const ultimo=await ultimoCorteDocumentos(rango.revisadas==='true');
  if(ultimo?.detalle?.hasta&&new Date(rango.desde)<new Date(ultimo.detalle.hasta))
   return 'El inicio del corte debe ser igual o posterior al fin del último corte completado.';
  return null;
 }
 router.get('/reportes/fichas/ultimo-corte',async(req,res,next)=>{
- try{res.set('Cache-Control','private, no-store').json({ultimo:await ultimoCorteDocumentos()});}
+ try{res.set('Cache-Control','private, no-store').json({ultimo:await ultimoCorteDocumentos(req.query?.revisadas==='true')});}
  catch(e){next(e);}
 });
 async function consultarFichas(rango){
  const rows=[];
  let cursorFecha=null,cursorId=null;
  const documentadas=rango.documentadas==='true';
+ const revisadas=rango.revisadas==='true';
  const origenDocumentos=documentadas?`JOIN (
    SELECT inscripcion_id FROM documentos_inscripcion
    GROUP BY inscripcion_id
-   HAVING max(actualizado_en) >= $1::timestamptz AND max(actualizado_en) < $2::timestamptz
+   ${revisadas?'':`HAVING max(actualizado_en) >= $1::timestamptz AND max(actualizado_en) < $2::timestamptz`}
   ) primer_doc ON primer_doc.inscripcion_id=s.id`:'';
  const filtro=documentadas
   ?`AND s.version_captura IS NOT NULL
+    ${revisadas?'AND s.revisado=true AND s.revisado_en >= $1::timestamptz AND s.revisado_en < $2::timestamptz':''}
     AND ($3::timestamptz IS NULL OR (s.creado_en,s.id)<($3::timestamptz,$4::bigint))`
   :`AND s.creado_en >= $1::timestamptz AND s.creado_en <= $2::timestamptz
     AND ($3::timestamptz IS NULL OR (s.creado_en,s.id)<($3::timestamptz,$4::bigint))`;
  while(true){
  const pagina=await pool.query(`SELECT s.id,s.nombre,s.apellido_paterno,s.apellido_materno,s.curp,s.rfc,s.homoclave,
-  s.telefono,s.distrito_numero,s.seccion_electoral,s.creado_en,d.cabecera,
+  s.telefono,s.distrito_numero,s.seccion_electoral,s.creado_en,s.revisado_en,d.cabecera,
   f.nivel_estudios,f.estatus_estudios,f.cursos,f.sin_experiencia_laboral,f.foto_archivo,f.actualizado_en,
   (SELECT count(*)::int FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_count,
   (SELECT max(doc.actualizado_en) FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_actualizados_en,
@@ -460,7 +484,7 @@ async function consultarFichas(rango){
  if(pagina.rows.length<250)break;
  const ultimo=pagina.rows.at(-1);cursorFecha=ultimo.creado_en;cursorId=ultimo.id;
  }
- const reporte=documentadas?{items:rows.map(normalizar),duplicates:[],groups:[]}:preparar(rows);
+ const reporte=documentadas&&!revisadas?{items:rows.map(normalizar),duplicates:[],groups:[]}:preparar(rows);
  reporte.firma=crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
  return reporte;
 }
@@ -552,12 +576,13 @@ router.post('/reportes/fichas/descargar',async(req,res,next)=>{
   res.on('close',()=>{if(!res.writableEnded)zip.abort();});
   if(documentadas)res.once('finish',()=>{
    pool.query(`INSERT INTO auditoria(usuario_id,accion,entidad,entidad_id,detalle)
-    VALUES($1,'REPORTE_FICHAS_CORTE','reportes',NULL,
+    VALUES($1,$6,'reportes',NULL,
      jsonb_build_object('desde',$2::text,'hasta',$3::text,'registros',$4::int,'documentos',$5::int))`,
     [req.usuario?.id||null,parsed.data.desde,parsed.data.hasta,fichas.length,
-     fichas.reduce((n,f)=>n+Number(f.documentos_count||0),0)]).catch(error=>console.error('No se guardó el último corte:',error));
+     fichas.reduce((n,f)=>n+Number(f.documentos_count||0),0),
+     parsed.data.revisadas==='true'?'REPORTE_FICHAS_REVISADAS_CORTE':'REPORTE_FICHAS_CORTE']).catch(error=>console.error('No se guardó el último corte:',error));
   });
-  res.set({'Content-Type':'application/zip','Content-Disposition':`attachment; filename="fichas-curriculares-${new Date().toISOString().slice(0,10)}.zip"`,'Cache-Control':'private, no-store','X-Fichas-Total':String(fichas.length)});
+  res.set({'Content-Type':'application/zip','Content-Disposition':`attachment; filename="${parsed.data.revisadas==='true'?'fichas-revisadas':'fichas-curriculares'}-${new Date().toISOString().slice(0,10)}.zip"`,'Cache-Control':'private, no-store','X-Fichas-Total':String(fichas.length)});
   zip.pipe(res);
   if(documentadas)await agregarZip(zip,res,'LayoutCotRefuerzo.xlsx',layout);
   for(const ficha of fichas){

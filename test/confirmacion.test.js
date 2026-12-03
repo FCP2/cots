@@ -66,7 +66,7 @@ test('ficha pública excluye cargo partidista y usa la inscripción de la sesió
 
 test('guardado de ficha no cambia inscripción ni campos reservados del partido',async()=>{
  const original=pool.connect,queries=[];
- pool.connect=async()=>({query:async(sql,params)=>{queries.push({sql,params});return {rows:[]};},release(){}});
+ pool.connect=async()=>({query:async(sql,params)=>{queries.push({sql,params});return sql.includes('SELECT revisado FROM inscripciones')?{rows:[{revisado:false}]}:{rows:[]};},release(){}});
  try{const out=response();let error;
   await handler('put','/ficha')({inscripcionId:50,body:{nivel_estudios:'licenciatura',otro_nivel:'',estatus_estudios:'titulado',cursos:'Diplomado',experiencias:[{puesto:'Analista',institucion:'Instituto',periodo_inicio:'2020-01',periodo_fin:'2022-06'}]}},out.res,e=>{error=e;});
   assert.ifError(error);assert.equal(out.state.body.ok,true);
@@ -77,7 +77,7 @@ test('guardado de ficha no cambia inscripción ni campos reservados del partido'
 
 test('la ficha exige una experiencia o la declaración sin experiencia laboral',async()=>{
  const original=pool.connect,queries=[];let conexiones=0;
- pool.connect=async()=>{conexiones++;return {query:async(sql,params)=>{queries.push({sql,params});return {rows:[]};},release(){}};};
+ pool.connect=async()=>{conexiones++;return {query:async(sql,params)=>{queries.push({sql,params});return sql.includes('SELECT revisado FROM inscripciones')?{rows:[{revisado:false}]}:{rows:[]};},release(){}};};
  const base={nivel_estudios:'licenciatura',otro_nivel:'',estatus_estudios:'concluido',cursos:'',experiencias:[]};
  try{
   const incompleta=response();let error;
@@ -167,7 +167,7 @@ test('documentos PDF rechaza archivos inválidos y guarda el archivo bajo la ins
  const oldDir=process.env.PHOTO_STORAGE_DIR,oldConnect=pool.connect;
  const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-documentos-test-')),queries=[];
  process.env.PHOTO_STORAGE_DIR=dir;
- pool.connect=async()=>({query:async(sql,params)=>{queries.push({sql,params});return {rows:[]};},release(){}});
+ pool.connect=async()=>({query:async(sql,params)=>{queries.push({sql,params});return sql.includes('SELECT revisado FROM inscripciones')?{rows:[{revisado:false}]}:{rows:[]};},release(){}});
  try{
   const route=handler('put','/documentos/:tipo'),get=()=> 'application/pdf';
   const invalid=response();let error;
