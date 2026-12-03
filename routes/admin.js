@@ -233,8 +233,10 @@ router.patch('/inscripciones/:id/revision',async(req,res,next)=>{
    if(!docs.rows[0].disponibles){await c.query('ROLLBACK');return res.status(409).json({error:'El registro aún no tiene documentos PDF para revisar.'});}
   }
   if(rows[0].revisado===parsed.data.revisado){await c.query('ROLLBACK');return res.status(409).json({error:'El estado de revisión ya cambió. Actualiza la tabla.'});}
-  const actualizado=await c.query(`UPDATE inscripciones SET revisado=$2,revisado_en=CASE WHEN $2 THEN now() ELSE NULL END,
-   revisado_por=CASE WHEN $2 THEN $3 ELSE NULL END WHERE id=$1 RETURNING revisado,revisado_en`,
+  const actualizado=await c.query(`UPDATE inscripciones SET revisado=$2::boolean,
+   revisado_en=CASE WHEN $2::boolean THEN now() ELSE NULL END,
+   revisado_por=CASE WHEN $2::boolean THEN $3::bigint ELSE NULL END
+   WHERE id=$1 RETURNING revisado,revisado_en`,
    [req.params.id,parsed.data.revisado,req.usuario.id]);
   await audit(c,req.usuario.id,parsed.data.revisado?'APROBAR_REVISION':'REABRIR_REVISION','inscripciones',req.params.id);
   await c.query('COMMIT');res.set('Cache-Control','no-store').json({ok:true,...actualizado.rows[0]});

@@ -29,6 +29,8 @@ test('administración aprueba y reabre solo la inscripción elegida con auditor�
   }
   const cambios=queries.filter(q=>q.sql.startsWith('UPDATE inscripciones SET revisado='));
   assert.deepEqual(cambios.map(q=>q.params.slice(0,2)),[['51',true],['51',false]]);
+  assert.match(cambios[0].sql,/revisado=\$2::boolean/);
+  assert.match(cambios[0].sql,/revisado_por=CASE WHEN \$2::boolean THEN \$3::bigint/);
   assert.equal(queries.filter(q=>q.sql.includes('INSERT INTO auditoria')).length,2);
  }finally{pool.connect=original;}
 });
