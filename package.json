@@ -28,6 +28,7 @@
     "db:migrate:documentos": "node scripts/migrar-documentos-inscripcion.js",
     "db:migrate:cortes-documentos": "node scripts/migrar-cortes-documentos.js",
     "db:migrate:revision-humana": "node scripts/migrar-revision-humana.js",
+    "db:migrate:presencia-revision": "node scripts/migrar-presencia-revision.js",
     "documents:cleanup": "node scripts/limpiar-pdf-huerfanos.js"
   },
   "dependencies": {

@@ -56,6 +56,41 @@ router.get('/responsables',async(req,res,next)=>{
   res.set('Cache-Control','no-store').json(rows);
  }catch(e){next(e);}
 });
+router.get('/revision-presencia',async(req,res,next)=>{
+ try{
+  const {rows}=await pool.query(`SELECT p.usuario_id,p.inscripcion_id,
+   concat_ws(' ',u.nombre,u.apellido_paterno,u.apellido_materno) AS admin_nombre,
+   concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno) AS registro_nombre
+   FROM presencia_revision_admin p JOIN usuarios u ON u.id=p.usuario_id AND u.estado='activo' AND u.rol='admin'
+   JOIN inscripciones s ON s.id=p.inscripcion_id AND s.eliminado_en IS NULL
+   WHERE p.actualizado_en>now()-interval '35 seconds'
+   ORDER BY p.actualizado_en DESC`);
+  res.set('Cache-Control','no-store').json({personas:rows});
+ }catch(e){next(e);}
+});
+router.put('/revision-presencia',async(req,res,next)=>{
+ const parsed=z.object({pestana_id:z.string().uuid(),inscripcion_id:z.coerce.number().int().positive()}).strict().safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:'Marcador de revisión no válido.'});
+ try{
+  const {rows}=await pool.query(`WITH vencidas AS (
+    DELETE FROM presencia_revision_admin WHERE actualizado_en<now()-interval '1 day'
+   ) INSERT INTO presencia_revision_admin(usuario_id,pestana_id,inscripcion_id)
+   SELECT $1,$2,$3 FROM inscripciones WHERE id=$3 AND eliminado_en IS NULL
+   ON CONFLICT(usuario_id,pestana_id) DO UPDATE SET inscripcion_id=EXCLUDED.inscripcion_id,actualizado_en=now()
+   RETURNING inscripcion_id`,[req.usuario.id,parsed.data.pestana_id,parsed.data.inscripcion_id]);
+  if(!rows.length)return res.status(404).json({error:'Registro no encontrado.'});
+  res.set('Cache-Control','no-store').json({ok:true});
+ }catch(e){next(e);}
+});
+router.delete('/revision-presencia',async(req,res,next)=>{
+ const parsed=z.object({pestana_id:z.string().uuid()}).strict().safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:'Marcador de revisión no válido.'});
+ try{
+  await pool.query('DELETE FROM presencia_revision_admin WHERE usuario_id=$1 AND pestana_id=$2',
+   [req.usuario.id,parsed.data.pestana_id]);
+  res.set('Cache-Control','no-store').json({ok:true});
+ }catch(e){next(e);}
+});
 router.get('/responsables/invitaciones',async(req,res,next)=>{
  const nombre=req.query.nombre;
  if(typeof nombre!=='string'||!nombre.trim()||nombre.length>250)
@@ -199,11 +234,21 @@ router.get('/inscripciones',async(req,res,next)=>{
     s.telefono,s.correo_electronico,s.distrito_numero,s.seccion_electoral,
     s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,
     s.creado_en,s.invitacion_id,s.version_captura,s.revisado,s.revisado_en,i.invitador_nombre,
+    ultima.accion AS ultima_revision_accion,ultima.creado_en AS ultima_revision_en,
+    ultima.usuario_id AS ultimo_admin_id,ultima.admin_nombre AS ultimo_admin_nombre,
     COALESCE(substring(s.curp,1,4)||'**********'||right(s.curp,4),'No proporcionada') AS curp_mascarada,
     d.cabecera,
     (SELECT count(*)::int FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_count
     FROM inscripciones s JOIN invitaciones i ON i.id=s.invitacion_id
     JOIN distritos_federales d ON d.numero=s.distrito_numero
+    LEFT JOIN LATERAL (
+     SELECT a.accion,a.creado_en,a.usuario_id,
+      concat_ws(' ',u.nombre,u.apellido_paterno,u.apellido_materno) AS admin_nombre
+     FROM auditoria a LEFT JOIN usuarios u ON u.id=a.usuario_id
+     WHERE a.entidad='inscripciones' AND a.entidad_id=s.id
+      AND a.accion IN ('APROBAR_REVISION','REABRIR_REVISION','REVOCAR_DOCUMENTO','REEMPLAZAR_DOCUMENTO','AGREGAR_DOCUMENTO')
+     ORDER BY a.creado_en DESC,a.id DESC LIMIT 1
+    ) ultima ON true
     WHERE ${where(3)}
     ORDER BY ${columnas[orden]} ${direccion.toUpperCase()} NULLS LAST,s.id DESC
     LIMIT 20 OFFSET $2`,[filtro,(pagina-1)*20,...(terminos.length?[terminos]:[])]);

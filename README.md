@@ -109,6 +109,10 @@ Reinicia Node después de cambiar el `.env`. En Render utiliza `NODE_ENV=product
 
 ## Panel administrativo
 
+### Presencia de revisión
+
+Antes de desplegar los marcadores de revisión, ejecuta `npm run db:migrate:presencia-revision` con la `DATABASE_URL` de la base del servicio. La migración 18 crea una tabla para la presencia activa y un índice de auditoría; no cambia inscripciones, PDF ni usuarios. En **Todos los registros** se muestra quién hizo la última acción de revisión y, mientras un administrador tenga abierta la ficha o sus adjuntos, un marcador con sus iniciales y color. Los marcadores se consultan cada 3.5 segundos y caducan a los 35 segundos si la pestaña deja de enviar actividad.
+
 El panel administrativo tiene tres secciones: generar invitación, seguimiento de invitaciones y registros, y métricas y reportes. En métricas se agrupan las inscripciones por nombre del responsable; el anillo muestra su proporción del total. Los reportes Excel incluyen un resumen y el detalle de registros (sin el límite visual de 5000 filas), con CURP completa cuando se proporcionó. Se puede descargar un reporte general o filtrar por responsable. Guarda los archivos descargados de forma segura.
 
 En seguimiento, **Editar** cambia el nombre del responsable solo para el código elegido. **Eliminar** revoca y retira ese código del panel. El diálogo permite conservar sus inscripciones, que siguen visibles en consultas y Excel, o borrarlas definitivamente de la base de datos y de los reportes. Los demás códigos del mismo responsable no se modifican.

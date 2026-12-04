@@ -9,6 +9,9 @@ let inscripciones=[],ordenInscritos={col:'creado_en',dir:'desc'},filtroInscritos
 let paginaInscritos=1,totalPaginasInscritos=1,totalInscritos=0,solicitudInscritos=0;
 let temporizadorBusquedaInscritos=null;
 let responsables=[];
+const pestanaRevision=crypto.randomUUID();
+let adminActualId=null,registroEnRevision=null,presencias=[],consultaPresenciaEnCurso=false;
+let sondeoPresencia=null,latidoPresencia=null,colaPresencia=Promise.resolve();
 function view(id,show){$(id).classList.toggle('hidden',!show);}
 function limitarVisibles(contenedor,elementos,limite){
  const mostrarScroll=elementos.length>limite&&contenedor.getClientRects().length>0;
@@ -45,6 +48,81 @@ async function api(path,opts={}){
  try{j=await res.json();}catch{throw Error('La respuesta del servidor llegó incompleta. Inténtalo de nuevo.');}
  if(!res.ok)throw Error(j?.error||'Error de conexión');return j;
 }
+function colorRevisor(id){return `hsl(${(Number(id)*137.508)%360} 55% 34%)`;}
+function inicialesRevisor(nombre){return nombre.trim().split(/\s+/).slice(0,2).map(p=>p[0]?.toLocaleUpperCase('es-MX')).join('')||'AD';}
+function marcarPresencia(metodo,inscripcionId){
+ const body=metodo==='PUT'?{pestana_id:pestanaRevision,inscripcion_id:inscripcionId}:{pestana_id:pestanaRevision};
+ colaPresencia=colaPresencia.catch(()=>{}).then(()=>api('/api/admin/revision-presencia',
+  {method:metodo,body:JSON.stringify(body)})).catch(()=>{});
+ return colaPresencia;
+}
+function iniciarRevisionEnVivo(id){
+ registroEnRevision=String(id);
+ if(document.visibilityState==='visible')marcarPresencia('PUT',registroEnRevision).then(consultarPresencia);
+}
+function terminarRevisionEnVivo(id){
+ if(id&&String(id)!==registroEnRevision)return Promise.resolve();
+ registroEnRevision=null;
+ return marcarPresencia('DELETE').then(consultarPresencia);
+}
+function insigniaRevisor(persona){
+ const marca=document.createElement('span');marca.className='marca-revisor';
+ marca.style.setProperty('--marca-color',colorRevisor(persona.usuario_id));
+ marca.title=`${persona.admin_nombre} · registro ${persona.inscripcion_id}`;
+ marca.setAttribute('aria-label',`Revisando: ${persona.admin_nombre}`);
+ const iniciales=document.createElement('span');iniciales.className='marca-revisor-iniciales';
+ iniciales.textContent=inicialesRevisor(persona.admin_nombre);
+  const nombre=document.createElement('span');nombre.textContent=persona.admin_nombre+(String(persona.usuario_id)===adminActualId?' · tú':'');
+ marca.append(iniciales,nombre);return marca;
+}
+function renderPresencia(){
+ const vistas=[],vistos=new Set();
+ for(const persona of presencias){
+  const clave=`${persona.usuario_id}:${persona.inscripcion_id}`;
+  if(vistos.has(clave))continue;vistos.add(clave);vistas.push(persona);
+ }
+ const leyenda=$('revisionPresenciaLeyenda');leyenda.replaceChildren();
+ if(!vistas.length){const texto=document.createElement('span');texto.className='text-xs text-slate-600';texto.textContent='Nadie tiene una ficha abierta en este momento.';leyenda.append(texto);}
+ for(const persona of vistas){
+  const item=document.createElement('div');item.className='revision-presencia-item';
+  const marca=insigniaRevisor(persona);
+  const registro=document.createElement('small');registro.textContent=`#${persona.inscripcion_id} · ${persona.registro_nombre}`;
+  item.append(marca,registro);leyenda.append(item);
+ }
+ document.querySelectorAll('[data-presencia-registro]').forEach(contenedor=>{
+  contenedor.replaceChildren();
+  for(const persona of vistas.filter(p=>String(p.inscripcion_id)===contenedor.dataset.presenciaRegistro))
+   contenedor.append(insigniaRevisor(persona));
+ });
+}
+async function consultarPresencia(){
+ if(sesionActiva!=='admin'||document.visibilityState!=='visible'||consultaPresenciaEnCurso)return;
+ consultaPresenciaEnCurso=true;
+ try{const data=await api('/api/admin/revision-presencia');presencias=data.personas||[];renderPresencia();}
+ catch{$('revisionPresenciaLeyenda').textContent='No se pudo actualizar la presencia de revisión.';}
+ finally{consultaPresenciaEnCurso=false;}
+}
+function activarPresenciaAdmin(id){
+ adminActualId=String(id);
+ if(sondeoPresencia)return;
+ consultarPresencia();
+ sondeoPresencia=setInterval(consultarPresencia,3500);
+ latidoPresencia=setInterval(()=>{if(registroEnRevision&&document.visibilityState==='visible')marcarPresencia('PUT',registroEnRevision);},12000);
+}
+async function detenerPresenciaAdmin(){
+ clearInterval(sondeoPresencia);clearInterval(latidoPresencia);sondeoPresencia=null;latidoPresencia=null;
+ await terminarRevisionEnVivo();adminActualId=null;presencias=[];
+}
+document.addEventListener('visibilitychange',()=>{
+ if(sesionActiva!=='admin')return;
+ if(document.visibilityState==='hidden'){if(registroEnRevision)marcarPresencia('DELETE');}
+ else{if(registroEnRevision)marcarPresencia('PUT',registroEnRevision);consultarPresencia();}
+});
+window.addEventListener('pagehide',()=>{
+ if(sesionActiva==='admin'&&registroEnRevision)
+  fetch('/api/admin/revision-presencia',{method:'DELETE',credentials:'same-origin',keepalive:true,
+   headers:{'Content-Type':'application/json'},body:JSON.stringify({pestana_id:pestanaRevision})}).catch(()=>{});
+});
 function obj(form){return Object.fromEntries(new FormData(form).entries());}
 function celda(row,text){const e=document.createElement('td');e.className='p-2 border-b border-slate-100';e.textContent=text==null?'':String(text);row.append(e);return e;}
 function boton(text,callback){const b=document.createElement('button');b.type='button';b.className='font-bold text-guinda underline mx-1';b.textContent=text;b.addEventListener('click',callback);return b;}
@@ -233,6 +311,7 @@ $('responsableLoginForm').addEventListener('submit',async e=>{
 function mostrarAdmin(u){
  sesionActiva='admin';view('loginVista',false);view('publico',false);view('responsableVista',false);view('adminVista',true);view('salir',true);
  $('bienvenida').textContent=`Bienvenido/a, ${u.nombre} ${u.apellido_paterno||''}`;
+ activarPresenciaAdmin(u.id);
 }
 function mostrarResponsable(r){
  sesionActiva='responsable';view('loginVista',false);view('publico',false);view('adminVista',false);view('responsableVista',true);view('salir',true);
@@ -281,8 +360,10 @@ function mostrarPanel(id){
 document.querySelectorAll('.panel-tab').forEach(b=>b.addEventListener('click',()=>mostrarPanel(b.dataset.panel)));
 $('salir').addEventListener('click',async()=>{
  if(saliendo)return;saliendo=true;botonCargando($('salir'),true,'Saliendo...');
- try{await api(sesionActiva==='responsable'?'/api/responsable/salir':'/api/auth/salir',{method:'POST'});location.href='/';}
- catch(e){aviso(e.message,true);saliendo=false;botonCargando($('salir'),false);}
+ const idAnterior=adminActualId;
+ try{if(sesionActiva==='admin')await detenerPresenciaAdmin();
+  await api(sesionActiva==='responsable'?'/api/responsable/salir':'/api/auth/salir',{method:'POST'});location.href='/';}
+ catch(e){if(idAnterior)activarPresenciaAdmin(idAnterior);aviso(e.message,true);saliendo=false;botonCargando($('salir'),false);}
 });
 async function cargarAdmin(filtro=null,pagina=1){
  const [stats,inv,totales]=await Promise.all([api('/api/admin/resumen'),api('/api/admin/invitaciones'),api('/api/admin/responsables')]);
@@ -563,8 +644,13 @@ async function verFichaAdmin(x,button){
   $('adminPrintFicha').replaceChildren(sheet.cloneNode(true));
   $('adminPrintFicha').dataset.nombreArchivo=nombreArchivoFicha(nombre(r));
   $('adminFichaDialog').showModal();
+  iniciarRevisionEnVivo(x.id);
  }catch(e){aviso(e.message,true);}finally{fichaAdminCargando=false;botonCargando(button,false);}
 }
+$('adminFichaCerrar').addEventListener('click',()=>{$('adminFichaDialog').close();terminarRevisionEnVivo();});
+$('adminFichaDialog').addEventListener('cancel',()=>terminarRevisionEnVivo());
+$('adminDocumentosCerrar').addEventListener('click',()=>{$('adminDocumentosDialog').close();terminarRevisionEnVivo();});
+$('adminDocumentosDialog').addEventListener('cancel',()=>terminarRevisionEnVivo());
 $('adminFichaImprimir').addEventListener('click',()=>{
  const printArea=$('adminPrintFicha');if(!printArea.firstElementChild)return;
  const tituloAnterior=document.title;
@@ -617,7 +703,8 @@ async function verDocumentosAdmin(x,button){
   }
   $('adminDocumentosPersona').textContent=nombre(x);
   $('adminDocumentosDialog').showModal();
- }catch(e){aviso(e.message,true);}
+  iniciarRevisionEnVivo(x.id);
+ }catch(e){terminarRevisionEnVivo(x.id);aviso(e.message,true);}
  finally{spinner.remove();button.disabled=false;button.removeAttribute('aria-busy');documentosAdminCargando=false;}
 }
 async function reemplazarDocumentoAdmin(x,doc,pdf,button,existe){
@@ -692,7 +779,26 @@ async function cambiarRevision(x,button){
 function renderInscritos(){
  const {col,dir}=ordenInscritos;
  const body=$('tablaInscritos');body.replaceChildren();
- for(const x of inscripciones){let tr=document.createElement('tr');celda(tr,nombre(x));celda(tr,x.curp_mascarada);celda(tr,String(x.distrito_numero).padStart(2,'0'));
+ const accionesRevision={APROBAR_REVISION:'aprobó la revisión',REABRIR_REVISION:'reabrió la revisión',
+  REVOCAR_DOCUMENTO:'revocó un PDF',REEMPLAZAR_DOCUMENTO:'reemplazó un PDF',AGREGAR_DOCUMENTO:'adjuntó un PDF'};
+ for(const x of inscripciones){let tr=document.createElement('tr');
+   const persona=celda(tr,nombre(x));
+   if(x.ultima_revision_accion){
+    const leyenda=document.createElement('small');leyenda.className='registro-ultima-revision';
+    const quien=x.ultimo_admin_nombre?.trim()||'Administración';
+    leyenda.textContent=x.revisado?`Revisado por ${quien}`:
+     `Última acción: ${quien} · ${accionesRevision[x.ultima_revision_accion]||'revisó el registro'}`;
+    if(x.ultimo_admin_id){
+     const marcador=document.createElement('span');marcador.className='registro-revisor-historico';
+     marcador.style.setProperty('--marca-color',colorRevisor(x.ultimo_admin_id));
+     marcador.textContent=inicialesRevisor(quien);marcador.setAttribute('aria-hidden','true');
+     leyenda.prepend(marcador);
+    }
+    if(x.ultima_revision_en)leyenda.title=new Date(x.ultima_revision_en).toLocaleString('es-MX');
+    persona.append(leyenda);
+   }
+   const enVivo=document.createElement('div');enVivo.className='registro-presencia';enVivo.dataset.presenciaRegistro=String(x.id);persona.append(enVivo);
+   celda(tr,x.curp_mascarada);celda(tr,String(x.distrito_numero).padStart(2,'0'));
    celda(tr,x.seccion_electoral);celda(tr,nombre(x,'referente_'));celda(tr,x.invitador_nombre);
    celda(tr,new Date(x.creado_en).toLocaleString('es-MX'));
    const acciones=celda(tr,'');const ver=botonAccion('Ver','view',e=>verFichaAdmin(x,e.currentTarget));
@@ -718,6 +824,7 @@ function renderInscritos(){
  });
  const contenedor=$('contenedorInscritos');
  contenedor.scrollTop=0;contenedor.scrollLeft=0;
+ renderPresencia();
 }
 document.querySelectorAll('#contenedorInscritos th[data-col] button').forEach(button=>button.addEventListener('click',()=>{
  const col=button.closest('th').dataset.col;

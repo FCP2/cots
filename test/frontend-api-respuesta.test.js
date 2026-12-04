@@ -5,7 +5,7 @@ const fs=require('node:fs');
 const path=require('node:path');
 
 const source=fs.readFileSync(path.join(__dirname,'../public/js/app.js'),'utf8');
-const apiSource=source.slice(source.indexOf('async function api('),source.indexOf('function obj('));
+const apiSource=source.slice(source.indexOf('async function api('),source.indexOf('function colorRevisor('));
 const crearApi=fetch=>new Function('fetch',`${apiSource}; return api;`)(fetch);
 
 test('la API rechaza HTML de un service worker ajeno antes de usar los datos',async()=>{

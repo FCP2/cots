@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261203-observaciones-pdf">
+  <link rel="stylesheet" href="/css/styles.css?v=20261204-presencia-revision">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -323,6 +323,7 @@
   <div class="card"><h3 class="font-extrabold text-lg text-guinda mb-3">Seguimiento de invitaciones</h3><p class="text-sm text-slate-500 mb-3">Las acciones afectan únicamente la invitación seleccionada.</p><div id="contenedorInvitaciones" class="invitation-scroll" tabindex="0" aria-label="Tabla de invitaciones; desplázate para ver más códigos"><table class="w-full text-sm"><thead class="bg-guinda text-white"><tr><th class="p-3 text-left">Responsable</th><th class="p-3 text-left">Equipo</th><th class="p-3">Inscripciones</th><th class="p-3">Vencimiento</th><th class="p-3">Estado</th><th class="p-3">Acciones</th></tr></thead><tbody id="tablaInvitaciones"></tbody></table></div></div>
   <div class="card"><div class="flex flex-wrap justify-between gap-3 mb-3"><h3 id="tituloInscritos" class="font-extrabold text-lg text-guinda">Inscripciones recibidas</h3><button id="verTodas" class="btn-secondary" type="button">Ver todas</button></div>
    <p class="text-xs text-slate-500 mb-3">Las CURP proporcionadas aparecen parcialmente ocultas. Se muestran 20 registros por página.</p>
+   <section class="revision-presencia-panel" aria-labelledby="revisionPresenciaTitulo"><h4 id="revisionPresenciaTitulo">Revisión en curso</h4><div id="revisionPresenciaLeyenda" class="revision-presencia-leyenda"><span class="text-xs text-slate-600">Consultando revisores…</span></div></section>
    <form id="buscarInscritosForm" class="inscripciones-busqueda mb-3" role="search" aria-label="Buscar en todos los registros">
     <label for="buscarInscritos"><span class="label">Buscar registros</span><input id="buscarInscritos" name="buscar" type="search" class="field" maxlength="100" autocomplete="off" placeholder="Nombre, CURP, sección, teléfono o responsable"></label>
     <button class="btn-primary" type="submit">Buscar</button><button id="limpiarBusquedaInscritos" class="btn-secondary" type="button">Limpiar</button>
@@ -356,17 +357,17 @@
   </section>
  </section>
  <dialog id="adminFichaDialog" class="admin-ficha-dialog" aria-labelledby="adminFichaTitulo">
-  <div class="admin-ficha-toolbar"><div><span class="confirm-kicker">Vista previa administrativa</span><h2 id="adminFichaTitulo">Ficha curricular</h2><p id="adminFichaEstado"></p></div><div class="admin-ficha-actions"><button id="adminFichaImprimir" class="btn-primary" type="button">Exportar PDF / Imprimir</button><form method="dialog"><button class="btn-secondary" type="submit">Cerrar</button></form></div></div>
+  <div class="admin-ficha-toolbar"><div><span class="confirm-kicker">Vista previa administrativa</span><h2 id="adminFichaTitulo">Ficha curricular</h2><p id="adminFichaEstado"></p></div><div class="admin-ficha-actions"><button id="adminFichaImprimir" class="btn-primary" type="button">Exportar PDF / Imprimir</button><button id="adminFichaCerrar" class="btn-secondary" type="button">Cerrar</button></div></div>
   <div id="adminFichaContenido"></div>
  </dialog>
  <dialog id="adminDocumentosDialog" class="admin-documentos-dialog" aria-labelledby="adminDocumentosTitulo">
-  <div class="admin-documentos-header"><div><span class="confirm-kicker">Documentos privados</span><h1 id="adminDocumentosTitulo">Archivos adjuntos</h1><p id="adminDocumentosPersona"></p></div><form method="dialog"><button class="btn-secondary" type="submit" autofocus>Cerrar</button></form></div>
+  <div class="admin-documentos-header"><div><span class="confirm-kicker">Documentos privados</span><h1 id="adminDocumentosTitulo">Archivos adjuntos</h1><p id="adminDocumentosPersona"></p></div><button id="adminDocumentosCerrar" class="btn-secondary" type="button" autofocus>Cerrar</button></div>
   <ul id="adminDocumentosLista" class="admin-documentos-lista"></ul>
  </dialog>
 </main>
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261203-observaciones-pdf"></script>
+<script defer src="/js/app.js?v=20261204-presencia-revision"></script>
 <script defer src="/js/confirmacion.js?v=20261203-revision-humana"></script>
 </body></html>

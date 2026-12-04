@@ -402,6 +402,17 @@ body:has(#loginVista:not(.hidden)) > header {
 .admin-documento-revocar { min-block-size:2.5rem; padding:.45rem .8rem; border:1px solid #a33445; border-radius:.5rem; background:#fff; color:#8b2331; font-size:.8rem; font-weight:700; }
 .admin-documento-revocar:hover { background:color-mix(in srgb,#a33445 8%,#fff); }
 .admin-documento-revocar:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
+.revision-presencia-panel { margin-bottom:1rem; padding:.85rem 1rem; border:1px solid #ddc9a3; border-radius:.75rem; background:#faf8f5; }
+.revision-presencia-panel h4 { color:#4e1223; font-weight:800; }
+.revision-presencia-leyenda { display:flex; flex-wrap:wrap; gap:.6rem; margin-top:.7rem; }
+.revision-presencia-item { display:flex; align-items:center; flex-wrap:wrap; gap:.35rem .55rem; max-width:100%; padding:.35rem .55rem; border:1px solid #e9ded1; border-radius:.6rem; background:#fff; }
+.revision-presencia-item small { max-width:22rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; color:#675d59; font-size:.72rem; }
+.registro-ultima-revision { display:block; margin-top:.3rem; color:#675d59; font-size:.72rem; line-height:1.35; }
+.registro-revisor-historico { --marca-color:#691c32; display:inline-grid; place-items:center; min-width:1.35rem; min-height:1.35rem; margin-right:.35rem; padding:0 .1rem; border-radius:999px; background:var(--marca-color); color:#fff; font-size:.58rem; font-weight:800; vertical-align:middle; }
+.registro-presencia { display:flex; flex-wrap:wrap; gap:.35rem; margin-top:.35rem; }
+.marca-revisor { --marca-color:#691c32; display:inline-flex; align-items:center; gap:.35rem; max-width:100%; padding:.18rem .45rem .18rem .2rem; border:1px solid color-mix(in srgb,var(--marca-color) 35%,#fff); border-radius:999px; background:color-mix(in srgb,var(--marca-color) 8%,#fff); color:#26303b; font-size:.7rem; font-weight:700; line-height:1.2; }
+.marca-revisor-iniciales { display:grid; place-items:center; flex:none; min-width:1.5rem; min-height:1.5rem; padding:0 .12rem; border-radius:999px; background:var(--marca-color); color:#fff; font-size:.62rem; font-weight:800; }
+.marca-revisor > span:last-child { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #adminPrintFicha { display:none; }
 .report-fichas-form { display:grid; gap:.9rem; align-items:end; container-type:inline-size; }
 .report-fichas-form .field { width:100%; min-width:0; font-size:1rem; }

@@ -25,6 +25,8 @@ test('inscripciones entrega páginas de 20, ordena en SQL y conserva el filtro',
   assert.equal(code,200);
   assert.deepEqual(body,{registros:[{id:21,documentos_count:2}],total:45,pagina:2,paginas:3});
   assert.match(calls[1].sql,/FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id/);
+  assert.match(calls[1].sql,/LEFT JOIN LATERAL/);
+  assert.match(calls[1].sql,/ultima\.admin_nombre AS ultimo_admin_nombre/);
   assert.deepEqual(calls[0].params,['9']);
   assert.deepEqual(calls[1].params,['9',20]);
   assert.match(calls[1].sql,/ORDER BY concat_ws\(' ',s.nombre,s.apellido_paterno,s.apellido_materno\) ASC NULLS LAST,s.id DESC/);
