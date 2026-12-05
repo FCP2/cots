@@ -648,8 +648,9 @@ const rangoValido=v=>Boolean(v.desde&&v.hasta&&(v.documentadas==='true'?new Date
 const rangoFichas=rangoFichasBase.refine(rangoValido);
 async function ultimoCorteDocumentos(revisadas=false){
  const {rows}=await pool.query(`SELECT detalle,creado_en FROM auditoria
-  WHERE accion=$1 ORDER BY creado_en DESC,id DESC LIMIT 1`,[revisadas?'REPORTE_FICHAS_REVISADAS_CORTE':'REPORTE_FICHAS_CORTE']);
- return rows[0]||null;
+  WHERE accion=${revisadas?'ANY(ARRAY[$1,$2])':'$1'} ORDER BY creado_en DESC,id DESC LIMIT 1`,
+  revisadas?['REPORTE_FICHAS_REVISADAS_CORTE','REPORTE_FICHAS_REVISADAS_REINICIO']:['REPORTE_FICHAS_CORTE']);
+ return rows[0]?.detalle?.reinicio?null:rows[0]||null;
 }
 async function validarCortePosterior(rango){
  if(rango.documentadas!=='true')return null;
@@ -661,6 +662,16 @@ async function validarCortePosterior(rango){
 router.get('/reportes/fichas/ultimo-corte',async(req,res,next)=>{
  try{res.set('Cache-Control','private, no-store').json({ultimo:await ultimoCorteDocumentos(req.query?.revisadas==='true')});}
  catch(e){next(e);}
+});
+router.post('/reportes/fichas/reiniciar-corte-final',async(req,res,next)=>{
+ if(!z.object({}).strict().safeParse(req.body).success)return res.status(400).json({error:'Solicitud no válida.'});
+ try{
+  const anterior=await ultimoCorteDocumentos(true);
+  if(!anterior)return res.status(409).json({error:'No hay un corte final previo que reiniciar.'});
+  await audit(pool,req.usuario.id,'REPORTE_FICHAS_REVISADAS_REINICIO','reportes',null,
+   {reinicio:true,corte_anterior:anterior.detalle,creado_en_anterior:anterior.creado_en});
+  res.set('Cache-Control','private, no-store').json({ok:true});
+ }catch(e){next(e);}
 });
 async function consultarFichas(rango){
  const rows=[];

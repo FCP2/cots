@@ -99,3 +99,30 @@ test('el siguiente corte comienza al terminar el último y rechaza rangos superp
   assert.ifError(error);assert.equal(body.ultimo.detalle.registros,51);
  }finally{pool.query=original;}
 });
+
+test('reiniciar solo entrega final conserva el corte anterior en auditoría y habilita fechas previas',async()=>{
+ const original=pool.query,calls=[];
+ const anterior={detalle:{desde:'2026-12-03T17:52:00.000Z',hasta:'2026-12-04T17:52:00.000Z',registros:15,documentos:105},creado_en:'2026-12-04T18:00:00.000Z'};
+ let reiniciado=false,body,error;
+ pool.query=async(sql,params)=>{
+  calls.push({sql,params});
+  if(sql.includes('INSERT INTO auditoria')){reiniciado=true;return {rows:[]};}
+  if(sql.includes('SELECT detalle,creado_en FROM auditoria'))
+   return {rows:reiniciado?[{detalle:{reinicio:true},creado_en:'2026-12-05T00:00:00.000Z'}]:[anterior]};
+  return {rows:[]};
+ };
+ const res={status(){return this;},set(){return this;},json(v){body=v;return this;}};
+ try{
+  await handler('post','/reportes/fichas/reiniciar-corte-final')({body:{},usuario:{id:7}},res,e=>{error=e;});
+  assert.ifError(error);assert.equal(body.ok,true);
+  const audit=calls.find(q=>q.sql.includes('INSERT INTO auditoria'));
+  assert.equal(audit.params[0],7);
+  assert.equal(audit.params[1],'REPORTE_FICHAS_REVISADAS_REINICIO');
+  assert.deepEqual(JSON.parse(audit.params[4]).corte_anterior,anterior.detalle);
+  assert.equal(calls.some(q=>/DELETE FROM|UPDATE inscripciones|UPDATE documentos/.test(q.sql)),false);
+  await handler('get','/reportes/fichas/ultimo-corte')({query:{revisadas:'true'}},res,e=>{error=e;});
+  assert.ifError(error);assert.equal(body.ultimo,null);
+  await handler('get','/reportes/fichas/previa')({query:{...filtro,revisadas:'true',desde:'2026-12-03T00:00:00.000Z',hasta:'2026-12-03T12:00:00.000Z'}},res,e=>{error=e;});
+  assert.ifError(error);assert.equal(body.fichas,0);
+ }finally{pool.query=original;}
+});

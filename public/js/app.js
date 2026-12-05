@@ -579,10 +579,21 @@ $('descargarHDO').addEventListener('click',async()=>{
   const response=await fetch('/api/admin/reportes/hdo/descargar',{method:'POST',credentials:'same-origin',
    headers:{'Content-Type':'application/json'},body:JSON.stringify({...filtroHDO,decisiones})});
   if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(body.error||'No se pudo generar el reporte HDO.');}
-  const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+  const total=response.headers.get('X-Fichas-Total');
+  let blob,bytes=0;
+  if(response.body){
+   const reader=response.body.getReader(),chunks=[];
+   while(true){
+    const {done,value}=await reader.read();if(done)break;
+    chunks.push(value);bytes+=value.byteLength;
+    estado.textContent=`Generando ${total||'las'} fichas y descargando ZIP: ${(bytes/1048576).toFixed(1)} MB recibidos…`;
+   }
+   blob=new Blob(chunks,{type:'application/zip'});
+  }else{blob=await response.blob();bytes=blob.size;}
+  const url=URL.createObjectURL(blob),link=document.createElement('a');
   link.href=url;link.download='reporte-cots-hdo.zip';document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
-  estado.textContent='ZIP generado: Excel y fichas curriculares.';
+  estado.textContent=`ZIP listo: ${total||'las'} fichas y cots_HDO.xlsx · ${(bytes/1048576).toFixed(1)} MB.`;
  }catch(err){estado.textContent='La descarga no terminó.';aviso(err.message,true);}
  finally{botonCargando(button,false);}
 });
@@ -591,12 +602,31 @@ const fechaCorte=date=>new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeS
 async function cargarUltimoCorte(actualizarDesde=false){
  const revisadas=$('fichasTipoCorte').value==='revisadas';
  const {ultimo}=await api('/api/admin/reportes/fichas/ultimo-corte'+(revisadas?'?revisadas=true':''));
+ const mostrarReinicio=revisadas&&Boolean(ultimo?.detalle?.hasta);
+ $('reiniciarCorteFinal').hidden=!mostrarReinicio;
+ view('reiniciarCorteFinal',mostrarReinicio);
  if(ultimo?.detalle?.hasta){
   $('fichasUltimoCorte').textContent=`Último corte completado: ${fechaCorte(ultimo.detalle.desde)} a ${fechaCorte(ultimo.detalle.hasta)} · ${ultimo.detalle.registros} registros · ${ultimo.detalle.documentos} PDF.`;
   if(actualizarDesde)$('fichasDesde').value=fechaLocal(new Date(ultimo.detalle.hasta));
  }else $('fichasUltimoCorte').textContent='Todavía no hay cortes registrados. Elige el inicio de tu primer corte.';
  ultimoCorteCargado=true;
 }
+$('reiniciarCorteFinal').addEventListener('click',async()=>{
+ const button=$('reiniciarCorteFinal');if(button.disabled||button.hidden)return;
+ const decision=await Swal.fire({...estiloDialogo,title:'Reiniciar cortes de entrega final',
+  text:'Podrás elegir una fecha anterior para el primer reporte oficial. El corte de prueba quedará en el historial de auditoría. No se eliminarán registros, fichas, fotografías ni documentos.',
+  icon:'question',iconColor:'#BC955C',confirmButtonText:'Reiniciar cortes'});
+ if(!decision.isConfirmed)return;
+ botonCargando(button,true,'Reiniciando...');
+ try{
+  await api('/api/admin/reportes/fichas/reiniciar-corte-final',{method:'POST',body:'{}'});
+  filtroFichas=null;view('fichasResultado',false);
+  $('fichasDesde').value='';
+  await cargarUltimoCorte(false);
+  aviso('Cortes de entrega final reiniciados. Selecciona el inicio y fin del primer reporte oficial.');
+ }catch(err){aviso(err.message,true);}
+ finally{botonCargando(button,false);}
+});
 const inicioAyer=new Date();inicioAyer.setDate(inicioAyer.getDate()-1);inicioAyer.setHours(0,0,0,0);
 $('fichasDesde').value=fechaLocal(inicioAyer);$('fichasHasta').value=fechaLocal(new Date());
 $('fichasTipoCorte').addEventListener('change',()=>{
