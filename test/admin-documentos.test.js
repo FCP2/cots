@@ -205,3 +205,24 @@ test('un PDF inválido o una falla SQL conserva el archivo vigente',async()=>{
   await fs.rm(dir,{recursive:true,force:true});
  }
 });
+
+test('un PDF con acciones activas se rechaza sin reemplazar el vigente',async()=>{
+ const original=pool.connect,oldDir=process.env.PHOTO_STORAGE_DIR;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-pdf-activo-'));
+ const vigente='123e4567-e89b-12d3-a456-426614174000.pdf',carpeta=path.join(dir,'documentos');
+ await fs.mkdir(carpeta);await fs.writeFile(path.join(carpeta,vigente),'PDF vigente');
+ process.env.PHOTO_STORAGE_DIR=dir;
+ let conexiones=0;
+ pool.connect=async()=>{conexiones++;throw Error('No se debe consultar la base');};
+ try{
+  const out=response();let error;
+  const body=Buffer.from(`%PDF-1.7\n${' '.repeat(110)}\n/JavaScript\n%%EOF`);
+  await putHandler('/inscripciones/:id/documentos/:tipo')({params:{id:'42',tipo:'ine_frente'},body,get:()=> 'application/pdf'},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.status,400);assert.equal(conexiones,0);
+  assert.deepEqual(await fs.readdir(carpeta),[vigente]);
+ }finally{
+  pool.connect=original;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});

@@ -11,6 +11,7 @@ const {registroCurricularSchema,VERSION_CAPTURA}=require('../validation/captura-
 const {refuerzoSchema,refuerzoActualizacionSchema}=require('../validation/refuerzo-inscripcion');
 const {cifrarDatosBancarios}=require('../utils/datos-bancarios');
 const {borrarAnterior}=require('../services/almacen-documentos');
+const {validarPDF}=require('../services/validar-pdf');
 const router=express.Router();
 const COOKIE='cots_confirm';
 const COOKIE_OPTIONS={httpOnly:true,secure:process.env.NODE_ENV==='production'||(process.env.COOKIE_SECURE==='true'&&/^https:\/\//.test(process.env.APP_URL||'')),sameSite:'strict',path:'/api/confirmacion'};
@@ -315,10 +316,8 @@ router.put('/documentos/:tipo',autenticar,express.raw({type:'application/pdf',li
   try{if(!(await fs.stat(base)).isDirectory())throw Error();}
   catch{return res.status(503).json({error:'El disco persistente no está disponible.'});}
  }
- if(!Buffer.isBuffer(data)||data.length<100||data.length>10*1024*1024||
-  !data.subarray(0,5).equals(Buffer.from('%PDF-'))||!data.subarray(-1024).includes(Buffer.from('%%EOF'))||
-  req.get('content-type')?.split(';')[0]!=='application/pdf')
-  return res.status(400).json({error:'Selecciona un PDF válido de hasta 10 MB.'});
+ const validacion=validarPDF(data,req.get('content-type'));
+ if(!validacion.ok)return res.status(400).json({error:validacion.error});
  const dir=path.join(base,'documentos'),archivo=`${crypto.randomUUID()}.pdf`;
  let c,anterior;
  try{

@@ -15,6 +15,7 @@ const {claveConfigurada,cifrarCodigo,descifrarCodigo}=require('../utils/codigo-i
 const {descifrarDatosBancarios}=require('../utils/datos-bancarios');
 const {limit}=require('../middleware/limiter');
 const {borrarAnterior}=require('../services/almacen-documentos');
+const {validarPDF}=require('../services/validar-pdf');
 const router=express.Router();
 router.use(auth,admin);
 const TIPOS_DOCUMENTO=new Set(['ine_frente','ine_reverso','acta_nacimiento','comprobante_domicilio','estado_cuenta','constancia_fiscal','curp_actualizada']);
@@ -28,11 +29,11 @@ const directorioFotos=()=>process.env.PHOTO_STORAGE_DIR&&path.isAbsolute(process
 router.get('/resumen',async(req,res,next)=>{
  try{
   const [a,b,c]=await Promise.all([
-   pool.query('SELECT count(*)::int AS total FROM inscripciones WHERE eliminado_en IS NULL'),
+   pool.query('SELECT count(*)::int AS total, count(*) FILTER (WHERE revisado=true)::int AS revisados FROM inscripciones WHERE eliminado_en IS NULL'),
    pool.query('SELECT count(DISTINCT distrito_numero)::int AS total FROM inscripciones WHERE eliminado_en IS NULL'),
    pool.query(`SELECT count(*)::int AS total FROM invitaciones WHERE eliminado_en IS NULL`)
   ]);
-  res.json({registros:a.rows[0].total,distritos:b.rows[0].total,invitaciones:c.rows[0].total});
+  res.json({registros:a.rows[0].total,revisados:a.rows[0].revisados,distritos:b.rows[0].total,invitaciones:c.rows[0].total});
  }catch(e){next(e);}
 });
 router.get('/invitaciones',async(req,res,next)=>{
@@ -308,10 +309,8 @@ router.put('/inscripciones/:id/documentos/:tipo',express.raw({type:'application/
  if(!/^\d+$/.test(req.params.id)||!TIPOS_DOCUMENTO.has(req.params.tipo))
   return res.status(400).json({error:'Documento no válido.'});
  const data=req.body;
- if(!Buffer.isBuffer(data)||data.length<100||data.length>10*1024*1024||
-  !data.subarray(0,5).equals(Buffer.from('%PDF-'))||!data.subarray(-1024).includes(Buffer.from('%%EOF'))||
-  req.get('content-type')?.split(';')[0]!=='application/pdf')
-  return res.status(400).json({error:'Selecciona un PDF válido de hasta 10 MB.'});
+ const validacion=validarPDF(data,req.get('content-type'));
+ if(!validacion.ok)return res.status(400).json({error:validacion.error});
  const base=directorioFotos();
  if(!base||(process.env.NODE_ENV==='production'&&!(await fs.stat(base).catch(()=>null))?.isDirectory()))
   return res.status(503).json({error:'El disco de documentos no está disponible.'});
@@ -673,7 +672,10 @@ async function consultarFichas(rango){
    GROUP BY inscripcion_id
    ${revisadas?'':`HAVING max(actualizado_en) >= $1::timestamptz AND max(actualizado_en) < $2::timestamptz`}
   ) primer_doc ON primer_doc.inscripcion_id=s.id`:'';
- const filtro=documentadas
+ const filtro=rango.hdo
+  ?`AND s.version_captura IS NOT NULL
+    AND ($1::timestamptz IS NULL OR (s.creado_en,s.id)<($1::timestamptz,$2::bigint))`
+  :documentadas
   ?`AND s.version_captura IS NOT NULL
     ${revisadas?'AND s.revisado=true AND s.revisado_en >= $1::timestamptz AND s.revisado_en < $2::timestamptz':''}
     AND ($3::timestamptz IS NULL OR (s.creado_en,s.id)<($3::timestamptz,$4::bigint))`
@@ -691,12 +693,12 @@ async function consultarFichas(rango){
   FROM inscripciones s ${origenDocumentos} JOIN fichas_curriculares f ON f.inscripcion_id=s.id
   JOIN distritos_federales d ON d.numero=s.distrito_numero
   WHERE s.eliminado_en IS NULL ${filtro}
-  ORDER BY s.creado_en DESC,s.id DESC LIMIT 250`,[rango.desde,rango.hasta,cursorFecha,cursorId]);
+  ORDER BY s.creado_en DESC,s.id DESC LIMIT 250`,rango.hdo?[cursorFecha,cursorId]:[rango.desde,rango.hasta,cursorFecha,cursorId]);
  rows.push(...pagina.rows);
  if(pagina.rows.length<250)break;
  const ultimo=pagina.rows.at(-1);cursorFecha=ultimo.creado_en;cursorId=ultimo.id;
  }
- const reporte=documentadas&&!revisadas?{items:rows.map(normalizar),duplicates:[],groups:[]}:preparar(rows);
+ const reporte=documentadas&&!revisadas?{items:rows.map(normalizar),duplicates:[],groups:[]}:preparar(rows,{deduplicarNombre:Boolean(rango.hdo)});
  reporte.firma=crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
  return reporte;
 }
@@ -743,6 +745,65 @@ async function agregarZip(zip,res,ruta,contenido){
   zip.append(contenido,{name:ruta});
  });
 }
+async function libroHDO(fichas){
+ const plantilla=new ExcelJS.Workbook();
+ await plantilla.xlsx.readFile(path.join(__dirname,'../public/assests/cots_HDO.xlsx'));
+ const origen=plantilla.worksheets[0],book=new ExcelJS.Workbook();
+ const sheet=book.addWorksheet(origen.name);
+ sheet.columns=[1,2,3,4,5].map(i=>({header:origen.getRow(1).getCell(i).value,width:origen.getColumn(i).width}));
+ sheet.getRow(1).height=origen.getRow(1).height;
+ for(let i=1;i<=5;i++)sheet.getRow(1).getCell(i).style=structuredClone(origen.getRow(1).getCell(i).style);
+ for(const ficha of fichas){
+  const row=sheet.addRow([ficha.nombre_completo,Number(ficha.distrito_numero),ficha.cabecera,
+   String(ficha.seccion_electoral??''),String(ficha.telefono??'')]);
+  row.getCell(4).numFmt='@';row.getCell(5).numFmt='@';
+ }
+ sheet.autoFilter={from:'A1',to:`E${Math.max(2,fichas.length+1)}`};
+ sheet.views=[{state:'frozen',ySplit:1}];
+ return Buffer.from(await book.xlsx.writeBuffer());
+}
+router.get('/reportes/hdo/previa',async(req,res,next)=>{
+ try{
+  const reporte=await consultarFichas({hdo:true}),fotos=await estadoFotos(reporte.items);
+  res.set('Cache-Control','private, no-store').json({
+   encontrados:reporte.items.length+reporte.duplicates.reduce((n,g)=>n+g.omitidos_ids.length,0),
+   fichas:reporte.items.length,duplicados:reporte.duplicates,revision:reporte.groups,firma:reporte.firma,...fotos
+  });
+ }catch(e){next(e);}
+});
+router.post('/reportes/hdo/descargar',async(req,res,next)=>{
+ const parsed=z.object({firma:z.string().regex(/^[0-9a-f]{64}$/),
+  decisiones:z.record(z.union([z.literal('todos'),z.string().regex(/^\d+$/)])).default({})}).strict().safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:'Consulta de nuevo el reporte HDO antes de descargar.'});
+ try{
+  const reporte=await consultarFichas({hdo:true});
+  if(reporte.firma!==parsed.data.firma)return res.status(409).json({error:'Los registros cambiaron. Consulta el reporte otra vez.'});
+  const fichas=resolver(reporte,parsed.data.decisiones);
+  if(!fichas.length)return res.status(404).json({error:'No hay registros activos con identificador de captura.'});
+  const fotos=await estadoFotos(fichas);
+  if(fotos.fotos_no_disponibles)return res.status(409).json({error:`Faltan ${fotos.fotos_no_disponibles} fotografías registradas en este servidor. Genera el reporte donde está montado el disco.`});
+  fichas.sort((a,b)=>Number(a.distrito_numero)-Number(b.distrito_numero)||
+   String(a.seccion_electoral).localeCompare(String(b.seccion_electoral),'es',{numeric:true})||
+   a.nombre_completo.localeCompare(b.nombre_completo,'es'));
+  const layout=await libroHDO(fichas);
+  const zip=new ZipArchive({zlib:{level:6}});
+  zip.on('error',e=>res.destroy(e));
+  res.on('close',()=>{if(!res.writableEnded)zip.abort();});
+  res.set({'Content-Type':'application/zip','Content-Disposition':'attachment; filename="reporte-cots-hdo.zip"',
+   'Cache-Control':'private, no-store','X-Fichas-Total':String(fichas.length)});
+  zip.pipe(res);
+  await agregarZip(zip,res,'cots_HDO.xlsx',layout);
+  for(const ficha of fichas){
+   const distrito=`Distrito_${String(ficha.distrito_numero).padStart(2,'0')}_${filename(ficha.cabecera)}`;
+   const seccion=`Seccion_${filename(ficha.seccion_electoral||'Sin dato')}`;
+   const ruta=`${distrito}/${seccion}/Ficha curricular - ${filename(ficha.nombre_completo)} - ${ficha.id}.pdf`;
+   const pdf=await renderPDF(ficha,{incluirCargo:true});
+   if(res.destroyed)break;
+   await agregarZip(zip,res,ruta,pdf);
+  }
+  if(!res.destroyed)await zip.finalize();
+ }catch(e){if(res.headersSent)res.destroy(e);else if(e.status===409)res.status(409).json({error:e.message});else next(e);}
+});
 router.get('/reportes/fichas/previa',async(req,res,next)=>{
  const parsed=rangoFichas.safeParse(req.query);
  if(!parsed.success)return res.status(400).json({error:'Indica un rango válido de fecha y hora.'});

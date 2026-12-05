@@ -28,8 +28,8 @@ function distancia(a,b,max=2){
   if(Math.min(...next)>max)return max+1;prev=next;
  }return prev[b.length];
 }
-function preparar(rows){
- const items=rows.map(normalizar),parent=items.map((_,i)=>i),identificadores=new Map();
+function preparar(rows,{deduplicarNombre=false}={}){
+ const items=rows.map(normalizar),parent=items.map((_,i)=>i),identificadores=new Map(),conflictosIdentidad=[];
  const root=i=>parent[i]===i?i:(parent[i]=root(parent[i]));
  const unite=(a,b)=>{parent[root(b)]=root(a);};
  for(let i=0;i<items.length;i++){
@@ -37,7 +37,32 @@ function preparar(rows){
   const keys=[];
   if(rfc.length===13)keys.push(`rfc:${rfc}`);
   if(curp.length===18)keys.push(`curp:${curp}`);
-  for(const id of keys){if(identificadores.has(id))unite(i,identificadores.get(id));else identificadores.set(id,i);}
+  for(const id of keys){
+   if(!identificadores.has(id)){identificadores.set(id,i);continue;}
+   const anterior=identificadores.get(id),otro=items[anterior];
+   const conflictoNombre=distancia(key(r.nombre_completo),key(otro.nombre_completo))>2;
+   const conflictoCurp=key(r.curp).length===18&&key(otro.curp).length===18&&key(r.curp)!==key(otro.curp);
+   const rfcOtro=key(`${otro.rfc||''}${otro.homoclave||''}`);
+   const conflictoRfc=rfc.length===13&&rfcOtro.length===13&&rfc!==rfcOtro;
+   if(deduplicarNombre&&(conflictoNombre||conflictoCurp||conflictoRfc))conflictosIdentidad.push([i,anterior]);
+   else unite(i,anterior);
+  }
+ }
+ if(deduplicarNombre){
+  const nombres=new Map();
+  for(let i=0;i<items.length;i++){
+   const r=items[i],telefono=clean(r.telefono),nombre=key(r.nombre_completo);
+   if(!telefono||!nombre||!r.distrito_numero||!r.seccion_electoral)continue;
+   const rfc=key(`${r.rfc||''}${r.homoclave||''}`),curp=key(r.curp);
+   const identidad=rfc.length===13?`rfc:${rfc}`:curp.length===18?`curp:${curp}`:'sin-id';
+   const clave=[nombre,telefono,r.distrito_numero,r.seccion_electoral,identidad].join('|');
+   const prev=nombres.get(clave);
+   if(prev!==undefined){
+    const anterior=items[prev],curpA=key(anterior.curp),curpB=key(r.curp);
+    const rfcA=key(`${anterior.rfc||''}${anterior.homoclave||''}`),rfcB=key(`${r.rfc||''}${r.homoclave||''}`);
+    if((!curpA||!curpB||curpA===curpB)&&(!rfcA||!rfcB||rfcA===rfcB))unite(prev,i);
+   }else nombres.set(clave,i);
+  }
  }
  const buckets=new Map();items.forEach((r,i)=>{const k=root(i);if(!buckets.has(k))buckets.set(k,[]);buckets.get(k).push(r);});
  const score=r=>Number(Boolean(r.foto_archivo))*5+Number(Boolean(r.nivel_estudios))*2+(r.experiencias?.length||0)+Number(Boolean(r.cursos));
@@ -46,6 +71,13 @@ function preparar(rows){
  const chosen=[...buckets.values()].map(group=>group.sort((a,b)=>score(b)-score(a)||acentos(b)-acentos(a)||new Date(b.creado_en)-new Date(a.creado_en)||compareId(a,b))[0]);
  const duplicates=[...buckets.values()].filter(g=>g.length>1).map(g=>({conservado_id:g[0].id,omitidos_ids:g.slice(1).map(r=>r.id)}));
  const candidates=[];
+ if(deduplicarNombre){
+  const indice=new Map(chosen.map((r,i)=>[String(r.id),i]));
+  for(const [a,b] of conflictosIdentidad){
+   const i=indice.get(String(items[a].id)),j=indice.get(String(items[b].id));
+   if(i!==undefined&&j!==undefined&&i!==j)candidates.push([i,j]);
+  }
+ }
  for(let i=0;i<chosen.length;i++)for(let j=i+1;j<chosen.length;j++){
   const a=chosen[i],b=chosen[j];
   if(key(`${a.rfc||''}${a.homoclave||''}`).length===13&&key(`${b.rfc||''}${b.homoclave||''}`).length===13&&key(a.rfc+a.homoclave)!==key(b.rfc+b.homoclave))continue;

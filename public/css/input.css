@@ -56,6 +56,14 @@
   .panel-tab { @apply rounded-lg px-4 py-2 text-sm font-semibold text-slate-600 hover:bg-slate-100; }
   .panel-tab.active { @apply bg-guinda text-white; }
   .metricas-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(200px,1fr)); gap: 1rem; overflow-y: auto; }
+  #panelMetricas { container-type: inline-size; }
+  .revision-overview { display: grid; align-items: center; gap: 1.5rem; }
+  .revision-overview-copy { min-width: 0; }
+  .revision-overview-kicker { display: block; margin-bottom: .4rem; color: var(--institution-gold); font-size: .72rem; font-weight: 800; letter-spacing: .13em; text-transform: uppercase; }
+  .revision-overview-total { margin-top: 1rem; color: var(--institution-wine); font-weight: 800; font-variant-numeric: tabular-nums; }
+  .revision-overview-ring { --progress: 0%; display: grid; place-items: center; width: 9rem; height: 9rem; margin-inline: auto; border-radius: 50%; background: conic-gradient(var(--institution-wine) var(--progress),color-mix(in srgb,var(--institution-gold) 25%,var(--institution-paper)) 0); }
+  .revision-overview-ring span { display: grid; place-items: center; width: 7rem; height: 7rem; border: 1px solid color-mix(in srgb,var(--institution-gold) 35%,transparent); border-radius: 50%; background: var(--institution-paper); color: var(--institution-wine); font-size: 1.55rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  @container (min-width: 32rem) { .revision-overview { grid-template-columns: minmax(0,1fr) auto; } }
   .metricas-grid.is-scrollable { overscroll-behavior: contain; scrollbar-gutter: stable; }
   .metrica-card { @apply rounded-xl border border-slate-200 p-4 text-center; }
   .metric-name-button { @apply font-bold text-guinda underline decoration-dorado underline-offset-4 hover:text-rose-950 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-dorado; }

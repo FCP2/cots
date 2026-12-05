@@ -355,6 +355,7 @@ function mostrarPanel(id){
   if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
  });
  ajustarPaneles();
+ if(id==='panelMetricas')api('/api/admin/resumen').then(renderRevision).catch(err=>aviso(err.message,true));
  if(id==='panelFichas')cargarUltimoCorte(!ultimoCorteCargado).catch(err=>{$('fichasUltimoCorte').textContent=`No se pudo consultar el último corte: ${err.message}`;});
 }
 document.querySelectorAll('.panel-tab').forEach(b=>b.addEventListener('click',()=>mostrarPanel(b.dataset.panel)));
@@ -365,9 +366,19 @@ $('salir').addEventListener('click',async()=>{
   await api(sesionActiva==='responsable'?'/api/responsable/salir':'/api/auth/salir',{method:'POST'});location.href='/';}
  catch(e){if(idAnterior)activarPresenciaAdmin(idAnterior);aviso(e.message,true);saliendo=false;botonCargando($('salir'),false);}
 });
+function renderRevision(stats){
+ const total=Number(stats.registros)||0,revisados=Number(stats.revisados)||0;
+ const porcentaje=total?Math.round(revisados/total*100):0;
+ const radial=$('revisionRadial');radial.style.setProperty('--progress',`${porcentaje}%`);
+ radial.setAttribute('aria-valuenow',String(porcentaje));
+ radial.setAttribute('aria-valuetext',`${revisados} de ${total} registros activos revisados`);
+ $('revisionPorcentaje').textContent=`${porcentaje}%`;
+ $('revisionTotalTexto').textContent=`${revisados.toLocaleString('es-MX')} de ${total.toLocaleString('es-MX')} registros activos revisados`;
+}
 async function cargarAdmin(filtro=null,pagina=1){
  const [stats,inv,totales]=await Promise.all([api('/api/admin/resumen'),api('/api/admin/invitaciones'),api('/api/admin/responsables')]);
  responsables=totales;renderMetricas();
+ renderRevision(stats);
  $('kpis').textContent=`Inscripciones: ${stats.registros} · Distritos con registros: ${stats.distritos} · Invitaciones: ${stats.invitaciones}`;
  const body=$('tablaInvitaciones');body.replaceChildren();
  for(const x of inv){
@@ -526,6 +537,55 @@ $('exportarLayoutRefuerzo').addEventListener('click',async()=>{
  }catch(e){aviso(e.message,true);}finally{botonCargando(button,false);}
 });
 let filtroFichas=null,revisionFichas=[],ultimoCorteCargado=false;
+let filtroHDO=null,revisionHDO=[];
+$('consultarHDO').addEventListener('click',async()=>{
+ const button=$('consultarHDO');if(button.disabled)return;
+ botonCargando(button,true,'Consultando...');
+ try{
+  const data=await api('/api/admin/reportes/hdo/previa');
+  if(!Array.isArray(data.duplicados)||!Array.isArray(data.revision)||typeof data.firma!=='string')throw Error('La consulta HDO llegó incompleta.');
+  filtroHDO={firma:data.firma};revisionHDO=data.revision;
+  $('hdoResumen').textContent=`${data.fichas} fichas · ${data.duplicados.reduce((n,g)=>n+g.omitidos_ids.length,0)} duplicados comprobados omitidos · ${data.revision.length} grupos para revisar · ${data.fotos_no_disponibles} fotografías no disponibles.`;
+  const box=$('hdoRevision');box.replaceChildren();
+  for(const group of data.revision){
+   const card=document.createElement('div');card.className='fichas-review';
+   const detail=document.createElement('p');detail.className='text-sm';
+   detail.textContent=group.registros.map(r=>`#${r.id} ${r.nombre} (distrito ${r.distrito}, sección ${r.seccion})`).join(' · ');
+   const label=document.createElement('label');label.className='block mt-2';
+   const title=document.createElement('span');title.className='label';title.textContent='¿Son la misma persona?';
+   const select=document.createElement('select');select.className='field';select.required=true;select.dataset.group=group.id;
+   select.add(new Option('Selecciona una decisión',''));
+   select.add(new Option('Personas distintas: conservar todas','todos'));
+   group.registros.forEach(r=>select.add(new Option(`Misma persona: conservar #${r.id} ${r.nombre}`,String(r.id))));
+   label.append(title,select);card.append(detail,label);box.append(card);
+  }
+  $('descargarHDO').disabled=data.fichas===0||data.fotos_no_disponibles>0;
+  $('hdoEstado').textContent=data.fotos_no_disponibles?'Faltan fotografías en este servidor. Genera el reporte donde está montado el disco.':'';
+  $('hdoResultado').hidden=false;view('hdoResultado',true);
+ }catch(err){filtroHDO=null;$('hdoResultado').hidden=true;view('hdoResultado',false);aviso(err.message,true);}
+ finally{botonCargando(button,false);}
+});
+$('descargarHDO').addEventListener('click',async()=>{
+ if(!filtroHDO||$('descargarHDO').disabled)return;
+ const decisiones={};
+ for(const group of revisionHDO){
+  const select=$('hdoRevision').querySelector(`select[data-group="${group.id}"]`);
+  if(!select.reportValidity())return;
+  decisiones[group.id]=select.value;
+ }
+ const button=$('descargarHDO'),estado=$('hdoEstado');
+ botonCargando(button,true,'Generando ZIP...');estado.textContent='Preparando Excel y fichas…';
+ try{
+  const response=await fetch('/api/admin/reportes/hdo/descargar',{method:'POST',credentials:'same-origin',
+   headers:{'Content-Type':'application/json'},body:JSON.stringify({...filtroHDO,decisiones})});
+  if(!response.ok){const body=await response.json().catch(()=>({}));throw Error(body.error||'No se pudo generar el reporte HDO.');}
+  const blob=await response.blob(),url=URL.createObjectURL(blob),link=document.createElement('a');
+  link.href=url;link.download='reporte-cots-hdo.zip';document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+  estado.textContent='ZIP generado: Excel y fichas curriculares.';
+ }catch(err){estado.textContent='La descarga no terminó.';aviso(err.message,true);}
+ finally{botonCargando(button,false);}
+});
 const fechaLocal=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}T${String(date.getHours()).padStart(2,'0')}:${String(date.getMinutes()).padStart(2,'0')}`;
 const fechaCorte=date=>new Intl.DateTimeFormat('es-MX',{dateStyle:'medium',timeStyle:'short'}).format(new Date(date));
 async function cargarUltimoCorte(actualizarDesde=false){

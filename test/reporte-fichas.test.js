@@ -18,6 +18,22 @@ test('nombres idénticos sin RFC ni CURP se revisan antes de unificar',()=>{
  const p=preparar([{...base,id:1},{...base,id:2}]);
  assert.equal(p.items.length,2);assert.equal(p.duplicates.length,0);assert.equal(p.groups.length,1);
 });
+test('HDO consolida nombre normalizado, teléfono, distrito y sección sin mezclar RFC distintos',()=>{
+ const filas=[{...base,id:1,nombre:'MARÍA'},{...base,id:2,nombre:'maría'},
+  {...base,id:3,nombre:'MARÍA',rfc:'VIGF941127',homoclave:'LU7'},
+  {...base,id:4,nombre:'MARÍA',rfc:'VIGF941127',homoclave:'LU8'}];
+ const reporte=preparar(filas,{deduplicarNombre:true});
+ assert.equal(reporte.items.length,3);
+ assert.equal(reporte.duplicates.reduce((n,g)=>n+g.omitidos_ids.length,0),1);
+ assert.equal(reporte.items.every(x=>x.nombre_completo==='María Pérez López'),true);
+});
+test('HDO pide revisión si un identificador repetido pertenece a nombres diferentes',()=>{
+ const p=preparar([{...base,id:1,rfc:'VIGF941127',homoclave:'LU7'},
+  {...base,id:2,nombre:'ANA',apellido_paterno:'MARTÍNEZ',rfc:'VIGF941127',homoclave:'LU7'}],{deduplicarNombre:true});
+ assert.equal(p.items.length,2);
+ assert.equal(p.groups.length,1);
+ assert.throws(()=>resolver(p,{}),/Revisa las coincidencias/);
+});
 test('señala variantes de escritura y exige una decisión explícita',()=>{
  const p=preparar([{...base,id:1,telefono:'5512345678'},{...base,id:2,nombre:'MARIAH',telefono:'5512345679'}]);
  assert.equal(p.items.length,2);assert.equal(p.groups.length,1);

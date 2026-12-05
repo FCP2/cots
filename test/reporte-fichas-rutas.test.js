@@ -3,6 +3,8 @@ process.env.DATABASE_URL||='postgresql://test:test@localhost/test';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {PassThrough}=require('node:stream');
+const JSZip=require('jszip');
+const ExcelJS=require('exceljs');
 const {pool}=require('../config/database');
 const router=require('../routes/admin');
 const handler=(method,path)=>router.stack.find(x=>x.route?.path===path&&x.route.methods[method]).route.stack[0].handle;
@@ -31,6 +33,30 @@ test('descarga un ZIP con PDF individual dentro del distrito y la sección',asyn
  assert.ifError(error);assert.equal(headers['Content-Type'],'application/zip');
  const zip=Buffer.concat(chunks);assert.equal(zip.subarray(0,2).toString(),'PK');
  assert.ok(zip.includes(Buffer.from('Distrito_17_NEZAHUALCÓYOTL/Seccion_1234/Ficha curricular - María Pérez López - 1.pdf')));
+});
+test('HDO usa solo registros activos identificados y entrega Excel con fichas',async()=>{
+ const original=pool.query,queries=[];
+ pool.query=async(sql,params)=>{queries.push({sql,params});return {rows:[row]};};
+ const res=new PassThrough(),chunks=[];let previa,error,headers;
+ res.set=value=>{headers=value;return res;};res.on('data',value=>chunks.push(value));
+ try{
+  await handler('get','/reportes/hdo/previa')({}, {set(){return this;},json(value){previa=value;}},e=>{error=e;});
+  assert.ifError(error);assert.equal(previa.fichas,1);
+  assert.match(queries[0].sql,/s\.version_captura IS NOT NULL/);
+  assert.match(queries[0].sql,/s\.eliminado_en IS NULL/);
+  assert.deepEqual(queries[0].params,[null,null]);
+  await handler('post','/reportes/hdo/descargar')({body:{firma:previa.firma,decisiones:{}}},res,e=>{error=e;});
+  assert.ifError(error);assert.equal(headers['Content-Type'],'application/zip');
+  const zip=Buffer.concat(chunks);
+  assert.ok(zip.includes(Buffer.from('cots_HDO.xlsx')));
+  assert.ok(zip.includes(Buffer.from('Distrito_17_NEZAHUALCÓYOTL/Seccion_1234/Ficha curricular - María Pérez López - 1.pdf')));
+  const archive=await JSZip.loadAsync(zip),book=new ExcelJS.Workbook();
+  await book.xlsx.load(await archive.file('cots_HDO.xlsx').async('nodebuffer'));
+  const sheet=book.worksheets[0];
+  assert.deepEqual(sheet.getRow(1).values.slice(1),['Nombre','Distrito Federal ','Municipio (cabecera)','Sección    Electoral ','Teléfono']);
+  assert.deepEqual(sheet.getRow(2).values.slice(1),['María Pérez López',17,'NEZAHUALCÓYOTL','1234','5512345678']);
+  assert.equal(sheet.actualRowCount,2);
+ }finally{pool.query=original;}
 });
 test('avisa y bloquea el ZIP si la base referencia una fotografía ausente',async()=>{
  const original=pool.query;
