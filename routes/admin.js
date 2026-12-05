@@ -749,13 +749,24 @@ async function agregarZip(zip,res,ruta,contenido){
  });
 }
 async function libroHDO(fichas){
- const plantilla=new ExcelJS.Workbook();
- await plantilla.xlsx.readFile(path.join(__dirname,'../public/assests/cots_HDO.xlsx'));
- const origen=plantilla.worksheets[0],book=new ExcelJS.Workbook();
- const sheet=book.addWorksheet(origen.name);
- sheet.columns=[1,2,3,4,5].map(i=>({header:origen.getRow(1).getCell(i).value,width:origen.getColumn(i).width}));
- sheet.getRow(1).height=origen.getRow(1).height;
- for(let i=1;i<=5;i++)sheet.getRow(1).getCell(i).style=structuredClone(origen.getRow(1).getCell(i).style);
+ // El formato cots_HDO.xlsx se reproduce aquí: los .xlsx de assests están
+ // excluidos de Git y no existen en Render durante la descarga.
+ const book=new ExcelJS.Workbook(),sheet=book.addWorksheet('Hoja1');
+ sheet.columns=[
+  {header:'Nombre',width:36.08203125},
+  {header:'Distrito Federal ',width:13.08203125},
+  {header:'Municipio (cabecera)',width:35},
+  {header:'Sección    Electoral ',width:13.83203125},
+  {header:'Teléfono',width:16.83203125}
+ ];
+ const encabezado=sheet.getRow(1);encabezado.height=36;
+ for(let i=1;i<=5;i++){
+  const cell=encabezado.getCell(i);
+  cell.font={name:'Arial',family:2,size:14,bold:true,color:{argb:'FFFFFFFF'}};
+  cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFC00000'}};
+  cell.alignment={horizontal:'center',vertical:'middle',wrapText:i!==3&&i!==5};
+  cell.border={top:{style:'thin'},bottom:{style:'thin'},left:{style:'thin'},right:{style:'thin'}};
+ }
  for(const ficha of fichas){
   const row=sheet.addRow([ficha.nombre_completo,Number(ficha.distrito_numero),ficha.cabecera,
    String(ficha.seccion_electoral??''),String(ficha.telefono??'')]);

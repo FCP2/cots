@@ -3,6 +3,7 @@ process.env.DATABASE_URL||='postgresql://test:test@localhost/test';
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {PassThrough}=require('node:stream');
+const fs=require('node:fs/promises');
 const JSZip=require('jszip');
 const ExcelJS=require('exceljs');
 const {pool}=require('../config/database');
@@ -35,8 +36,10 @@ test('descarga un ZIP con PDF individual dentro del distrito y la sección',asyn
  assert.ok(zip.includes(Buffer.from('Distrito_17_NEZAHUALCÓYOTL/Seccion_1234/Ficha curricular - María Pérez López - 1.pdf')));
 });
 test('HDO usa solo registros activos identificados y entrega Excel con fichas',async()=>{
- const original=pool.query,queries=[];
+ const original=pool.query,originalRead=fs.readFile,queries=[];
  pool.query=async(sql,params)=>{queries.push({sql,params});return {rows:[row]};};
+ fs.readFile=(file,...args)=>String(file).endsWith('cots_HDO.xlsx')
+  ?Promise.reject(new Error('La plantilla no existe en producción')):originalRead(file,...args);
  const res=new PassThrough(),chunks=[];let previa,error,headers;
  res.set=value=>{headers=value;return res;};res.on('data',value=>chunks.push(value));
  try{
@@ -56,7 +59,7 @@ test('HDO usa solo registros activos identificados y entrega Excel con fichas',a
   assert.deepEqual(sheet.getRow(1).values.slice(1),['Nombre','Distrito Federal ','Municipio (cabecera)','Sección    Electoral ','Teléfono']);
   assert.deepEqual(sheet.getRow(2).values.slice(1),['María Pérez López',17,'NEZAHUALCÓYOTL','1234','5512345678']);
   assert.equal(sheet.actualRowCount,2);
- }finally{pool.query=original;}
+ }finally{pool.query=original;fs.readFile=originalRead;}
 });
 test('HDO conserva el corte consultado si entra un registro o cambian PDF ajenos al Excel',async()=>{
  const original=pool.query,queries=[];
