@@ -543,8 +543,8 @@ $('consultarHDO').addEventListener('click',async()=>{
  botonCargando(button,true,'Consultando...');
  try{
   const data=await api('/api/admin/reportes/hdo/previa');
-  if(!Array.isArray(data.duplicados)||!Array.isArray(data.revision)||typeof data.firma!=='string')throw Error('La consulta HDO llegó incompleta.');
-  filtroHDO={firma:data.firma};revisionHDO=data.revision;
+  if(!Array.isArray(data.duplicados)||!Array.isArray(data.revision)||typeof data.firma!=='string'||!/^\d+$/.test(data.hasta_id))throw Error('La consulta HDO llegó incompleta.');
+  filtroHDO={firma:data.firma,hasta_id:data.hasta_id};revisionHDO=data.revision;
   $('hdoResumen').textContent=`${data.fichas} fichas · ${data.duplicados.reduce((n,g)=>n+g.omitidos_ids.length,0)} duplicados comprobados omitidos · ${data.revision.length} grupos para revisar · ${data.fotos_no_disponibles} fotografías no disponibles.`;
   const box=$('hdoRevision');box.replaceChildren();
   for(const group of data.revision){

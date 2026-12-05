@@ -44,8 +44,8 @@ test('HDO usa solo registros activos identificados y entrega Excel con fichas',a
   assert.ifError(error);assert.equal(previa.fichas,1);
   assert.match(queries[0].sql,/s\.version_captura IS NOT NULL/);
   assert.match(queries[0].sql,/s\.eliminado_en IS NULL/);
-  assert.deepEqual(queries[0].params,[null,null]);
-  await handler('post','/reportes/hdo/descargar')({body:{firma:previa.firma,decisiones:{}}},res,e=>{error=e;});
+ assert.deepEqual(queries[0].params,[null,null,null]);
+ await handler('post','/reportes/hdo/descargar')({body:{firma:previa.firma,hasta_id:previa.hasta_id,decisiones:{}}},res,e=>{error=e;});
   assert.ifError(error);assert.equal(headers['Content-Type'],'application/zip');
   const zip=Buffer.concat(chunks);
   assert.ok(zip.includes(Buffer.from('cots_HDO.xlsx')));
@@ -56,6 +56,26 @@ test('HDO usa solo registros activos identificados y entrega Excel con fichas',a
   assert.deepEqual(sheet.getRow(1).values.slice(1),['Nombre','Distrito Federal ','Municipio (cabecera)','Sección    Electoral ','Teléfono']);
   assert.deepEqual(sheet.getRow(2).values.slice(1),['María Pérez López',17,'NEZAHUALCÓYOTL','1234','5512345678']);
   assert.equal(sheet.actualRowCount,2);
+ }finally{pool.query=original;}
+});
+test('HDO conserva el corte consultado si entra un registro o cambian PDF ajenos al Excel',async()=>{
+ const original=pool.query,queries=[];
+ let entraNuevo=false;
+ pool.query=async(sql,params)=>{
+  queries.push(params);
+  if(!entraNuevo)return {rows:[row]};
+  const vigente={...row,documentos_count:7,documentos_actualizados_en:'2026-12-04T20:00:00Z',revisado_en:'2026-12-04T20:00:00Z'};
+  return {rows:params[2]===null?[{...row,id:'2'},vigente]:[vigente]};
+ };
+ const res=new PassThrough(),chunks=[];let previa,error;
+ res.set=()=>res;res.on('data',chunk=>chunks.push(chunk));
+ try{
+  await handler('get','/reportes/hdo/previa')({}, {set(){return this;},json(value){previa=value;}},e=>{error=e;});
+  assert.ifError(error);assert.equal(previa.hasta_id,'1');
+  entraNuevo=true;
+  await handler('post','/reportes/hdo/descargar')({body:{firma:previa.firma,hasta_id:previa.hasta_id,decisiones:{}}},res,e=>{error=e;});
+  assert.ifError(error);assert.equal(queries[1][2],'1');
+  assert.ok(Buffer.concat(chunks).includes(Buffer.from('cots_HDO.xlsx')));
  }finally{pool.query=original;}
 });
 test('avisa y bloquea el ZIP si la base referencia una fotografía ausente',async()=>{

@@ -674,6 +674,7 @@ async function consultarFichas(rango){
   ) primer_doc ON primer_doc.inscripcion_id=s.id`:'';
  const filtro=rango.hdo
   ?`AND s.version_captura IS NOT NULL
+    AND ($3::bigint IS NULL OR s.id <= $3::bigint)
     AND ($1::timestamptz IS NULL OR (s.creado_en,s.id)<($1::timestamptz,$2::bigint))`
   :documentadas
   ?`AND s.version_captura IS NOT NULL
@@ -693,13 +694,15 @@ async function consultarFichas(rango){
   FROM inscripciones s ${origenDocumentos} JOIN fichas_curriculares f ON f.inscripcion_id=s.id
   JOIN distritos_federales d ON d.numero=s.distrito_numero
   WHERE s.eliminado_en IS NULL ${filtro}
-  ORDER BY s.creado_en DESC,s.id DESC LIMIT 250`,rango.hdo?[cursorFecha,cursorId]:[rango.desde,rango.hasta,cursorFecha,cursorId]);
+  ORDER BY s.creado_en DESC,s.id DESC LIMIT 250`,rango.hdo?[cursorFecha,cursorId,rango.hasta_id??null]:[rango.desde,rango.hasta,cursorFecha,cursorId]);
  rows.push(...pagina.rows);
  if(pagina.rows.length<250)break;
  const ultimo=pagina.rows.at(-1);cursorFecha=ultimo.creado_en;cursorId=ultimo.id;
  }
  const reporte=documentadas&&!revisadas?{items:rows.map(normalizar),duplicates:[],groups:[]}:preparar(rows,{deduplicarNombre:Boolean(rango.hdo)});
- reporte.firma=crypto.createHash('sha256').update(JSON.stringify(rows)).digest('hex');
+ const datosFirma=rango.hdo?rows.map(({revisado_en,actualizado_en,documentos_count,documentos_actualizados_en,...r})=>r):rows;
+ reporte.firma=crypto.createHash('sha256').update(JSON.stringify(datosFirma)).digest('hex');
+ if(rango.hdo)reporte.hasta_id=rows.reduce((max,r)=>BigInt(r.id)>max?BigInt(r.id):max,0n).toString();
  return reporte;
 }
 async function estadoFotos(fichas){
@@ -767,16 +770,16 @@ router.get('/reportes/hdo/previa',async(req,res,next)=>{
   const reporte=await consultarFichas({hdo:true}),fotos=await estadoFotos(reporte.items);
   res.set('Cache-Control','private, no-store').json({
    encontrados:reporte.items.length+reporte.duplicates.reduce((n,g)=>n+g.omitidos_ids.length,0),
-   fichas:reporte.items.length,duplicados:reporte.duplicates,revision:reporte.groups,firma:reporte.firma,...fotos
+   fichas:reporte.items.length,duplicados:reporte.duplicates,revision:reporte.groups,firma:reporte.firma,hasta_id:reporte.hasta_id,...fotos
   });
  }catch(e){next(e);}
 });
 router.post('/reportes/hdo/descargar',async(req,res,next)=>{
- const parsed=z.object({firma:z.string().regex(/^[0-9a-f]{64}$/),
+ const parsed=z.object({firma:z.string().regex(/^[0-9a-f]{64}$/),hasta_id:z.string().regex(/^\d+$/),
   decisiones:z.record(z.union([z.literal('todos'),z.string().regex(/^\d+$/)])).default({})}).strict().safeParse(req.body);
  if(!parsed.success)return res.status(400).json({error:'Consulta de nuevo el reporte HDO antes de descargar.'});
  try{
-  const reporte=await consultarFichas({hdo:true});
+  const reporte=await consultarFichas({hdo:true,hasta_id:parsed.data.hasta_id});
   if(reporte.firma!==parsed.data.firma)return res.status(409).json({error:'Los registros cambiaron. Consulta el reporte otra vez.'});
   const fichas=resolver(reporte,parsed.data.decisiones);
   if(!fichas.length)return res.status(404).json({error:'No hay registros activos con identificador de captura.'});
