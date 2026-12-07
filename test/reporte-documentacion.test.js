@@ -46,3 +46,30 @@ test('control Excel incluye revocados sin aprobación previa y señala PDF pendi
   assert.equal(JSON.stringify(book.model).includes('CURP completa'),false);
  }finally{pool.query=original;}
 });
+
+test('reporte desde la tabla incluye registros activos sin PDF y respeta los filtros visibles',async()=>{
+ const original=pool.query,calls=[];
+ pool.query=async(sql,params)=>{calls.push({sql,params});return {rows:[{
+  id:'52',nombre_completo:'María Pérez López',invitador_nombre:'Responsable',distrito_numero:17,
+  seccion_electoral:'0042',creado_en:'2026-12-04T10:00:00Z',revisado:false,documentos:[]
+ }]};};
+ try{
+  let data,headers,error;
+  await route({query:{vista:'tabla',documentos:'0',fecha_desde:'2026-12-03',fecha_hasta:'2026-12-07',buscar:'María',invitacion_id:'4'}},
+   {set(value){headers=value;return this;},send(value){data=value;return this;}},e=>{error=e;});
+  assert.ifError(error);
+  assert.deepEqual(calls[0].params,['4','2026-12-03','2026-12-07',['maria'],0]);
+  assert.match(calls[0].sql,/HAVING count\(doc\.tipo\)=\$5::int/);
+  assert.match(calls[0].sql,/s\.eliminado_en IS NULL/);
+  assert.doesNotMatch(calls[0].sql,/s\.version_captura IS NOT NULL/);
+  assert.match(calls[0].sql,/AT TIME ZONE 'America\/Mexico_City'/);
+  assert.match(headers['Content-Disposition'],/reporte-documentacion-0-pdf\.xlsx/);
+  const book=new ExcelJS.Workbook();await book.xlsx.load(data);
+  assert.equal(book.getWorksheet('Estado de documentos').getCell('H2').value,0);
+  assert.equal(book.getWorksheet('Resumen').getCell('B2').value,1);
+  assert.equal(book.getWorksheet('Resumen').getCell('B3').value,0);
+  let status;
+  await route({query:{vista:'tabla',documentos:'8'}},{status(value){status=value;return this;},json(){return this;}},e=>{error=e;});
+  assert.equal(status,400);
+ }finally{pool.query=original;}
+});

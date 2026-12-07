@@ -14,9 +14,17 @@
   .inscripciones-scroll { @apply overflow-auto; }
   .inscripciones-busqueda { display:flex; align-items:end; flex-wrap:wrap; gap:.6rem; }
   .inscripciones-busqueda label { flex:1 1 11rem; min-inline-size:0; }
-  .inscripciones-busqueda label:first-child { flex:2 1 18rem; }
+  .inscripciones-busqueda > label:first-child { flex:2 1 18rem; }
   .inscripciones-busqueda button { min-block-size:2.6rem; }
   .inscripciones-busqueda :is(input,select):focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
+  .inscripciones-documentos-control { display:flex; align-items:end; gap:.45rem; flex:1 1 12rem; min-inline-size:0; }
+  .inscripciones-documentos-control label { flex:1 1 auto; min-inline-size:0; }
+  .inscripciones-exportar-pdf { display:inline-flex; align-items:center; justify-content:center; gap:.3rem; min-block-size:2.6rem; padding:.4rem .6rem; border:1px solid #bc955c; border-radius:.5rem; background:#faf8f5; color:#691c32; font-size:.8rem; font-weight:800; white-space:nowrap; }
+  .inscripciones-exportar-pdf::before { content:'↓'; font-size:1rem; line-height:1; }
+  .inscripciones-exportar-pdf:hover:not(:disabled) { background:color-mix(in srgb,#ddc9a3 35%,#faf8f5); }
+  .inscripciones-exportar-pdf:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
+  .inscripciones-exportar-pdf:disabled { opacity:.55; cursor:not-allowed; }
+  .inscripciones-exportar-pdf.btn-loading::before { display:none; }
   .inscripciones-scroll.is-scrollable { overscroll-behavior: contain; }
   .inscripciones-scroll thead th { @apply sticky top-0 bg-guinda p-3 text-left; }
   #contenedorInscritos { max-inline-size: 100%; }

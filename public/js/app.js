@@ -39,6 +39,21 @@ function botonCargando(button,loading,text='Cargando...'){
   button.disabled=false;button.classList.remove('btn-loading');button.removeAttribute('aria-busy');button.textContent=button.dataset.textoOriginal||text;delete button.dataset.textoOriginal;
  }
 }
+function actualizarExportacionDocumentosFiltrada(){
+ const button=$('exportarDocumentacionFiltrada'),cantidad=$('inscritosDocumentos').value;
+ button.disabled=cantidad===''||button.classList.contains('btn-loading');
+ const descripcion=cantidad===''?'Selecciona una cantidad de PDF para descargar el Excel':`Descargar reporte de registros con ${cantidad} PDF`;
+ button.setAttribute('aria-label',descripcion);button.title=descripcion;
+}
+function reiniciarFiltrosInscritos(){
+ $('buscarInscritosForm').reset();$('inscritosFechaHasta').setCustomValidity('');
+ actualizarExportacionDocumentosFiltrada();
+}
+function validarFiltrosInscritos(){
+ const hasta=$('inscritosFechaHasta'),desde=$('inscritosFechaDesde').value;
+ hasta.setCustomValidity(desde&&hasta.value&&desde>hasta.value?'La fecha final debe ser igual o posterior a la inicial.':'');
+ return $('buscarInscritosForm').reportValidity();
+}
 async function api(path,opts={}){
  let res;
  try{res=await fetch(path,{credentials:'same-origin',cache:'no-store',headers:{'Content-Type':'application/json'},...opts});}
@@ -386,7 +401,7 @@ async function cargarAdmin(filtro=null,pagina=1){
   celda(tr,x.vence_en?new Date(x.vence_en).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City'}):'—');
   const status=x.estado==='revocada'?'Revocada':x.estado==='agotada'?'Agotada':x.vence_en&&new Date(x.vence_en)<new Date()?'Vencida':'Activa';celda(tr,status);
   let actions=celda(tr,'');const group=document.createElement('div');group.className='invitation-actions';
-  group.append(botonAccion('Ver','view',()=>{clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritosForm').reset();$('inscritosFechaHasta').setCustomValidity('');cargarInscritos(x.id,x.invitador_nombre);}),
+  group.append(botonAccion('Ver','view',()=>{clearTimeout(temporizadorBusquedaInscritos);reiniciarFiltrosInscritos();cargarInscritos(x.id,x.invitador_nombre);}),
    botonAccion('Editar','edit',()=>editarResponsable(x).catch(e=>aviso(e.message,true))));
   if(x.estado!=='revocada')group.append(botonAccion('Revocar','revoke',async()=>{
    if(!confirm('¿Revocar esta invitación? No se eliminarán registros existentes.'))return;
@@ -521,15 +536,31 @@ async function descargarExcel(button,responsable){
 }
 $('exportarGeneral').addEventListener('click',()=>descargarExcel($('exportarGeneral')));
 $('exportarResponsable').addEventListener('click',()=>descargarExcel($('exportarResponsable'),$('responsableReporte').value));
-$('exportarDocumentacion').addEventListener('click',async()=>{
- const button=$('exportarDocumentacion');botonCargando(button,true,'Preparando Excel...');
+async function descargarReporteDocumentacion(button,params=null,nombreArchivo='reporte-documentacion.xlsx'){
+ if(button.disabled)return;
+ botonCargando(button,true,'Preparando Excel...');
  try{
-  const response=await fetch('/api/admin/reportes/documentacion.xlsx',{credentials:'same-origin'});
+  const query=params?'?'+params.toString():'';
+  const response=await fetch('/api/admin/reportes/documentacion.xlsx'+query,{credentials:'same-origin',cache:'no-store'});
   if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'No se pudo generar el control de documentos.');}
   const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
-  link.href=url;link.download='reporte-documentacion.xlsx';document.body.append(link);link.click();link.remove();
+  link.href=url;link.download=nombreArchivo;document.body.append(link);link.click();link.remove();
   setTimeout(()=>URL.revokeObjectURL(url),60000);
- }catch(e){aviso(e.message,true);}finally{botonCargando(button,false);}
+ }catch(e){aviso(e.message,true);}finally{botonCargando(button,false);if(button.id==='exportarDocumentacionFiltrada')actualizarExportacionDocumentosFiltrada();}
+}
+$('exportarDocumentacion').addEventListener('click',()=>descargarReporteDocumentacion($('exportarDocumentacion')));
+$('inscritosDocumentos').addEventListener('change',actualizarExportacionDocumentosFiltrada);
+actualizarExportacionDocumentosFiltrada();
+$('exportarDocumentacionFiltrada').addEventListener('click',()=>{
+ const button=$('exportarDocumentacionFiltrada'),cantidad=$('inscritosDocumentos').value;
+ if(button.disabled||cantidad===''||!validarFiltrosInscritos())return;
+ const params=new URLSearchParams({vista:'tabla',documentos:cantidad});
+ const buscar=$('buscarInscritos').value.trim(),desde=$('inscritosFechaDesde').value,hasta=$('inscritosFechaHasta').value;
+ if(buscar)params.set('buscar',buscar);
+ if(desde)params.set('fecha_desde',desde);
+ if(hasta)params.set('fecha_hasta',hasta);
+ if(filtroInscritos.id)params.set('invitacion_id',filtroInscritos.id);
+ descargarReporteDocumentacion(button,params,`reporte-documentacion-${cantidad}-pdf.xlsx`);
 });
 $('exportarLayoutRefuerzo').addEventListener('click',async()=>{
  const button=$('exportarLayoutRefuerzo');botonCargando(button,true,'Preparando reporte...');
@@ -992,12 +1023,10 @@ document.querySelectorAll('#contenedorInscritos th[data-col] button').forEach(bu
  ordenInscritos={col,dir:ordenInscritos.col===col?(ordenInscritos.dir==='asc'?'desc':'asc'):(col==='documentos_count'?'desc':'asc')};
  cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1);
 });});
-$('verTodas').addEventListener('click',()=>{clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritosForm').reset();$('inscritosFechaHasta').setCustomValidity('');cargarInscritos();});
+$('verTodas').addEventListener('click',()=>{clearTimeout(temporizadorBusquedaInscritos);reiniciarFiltrosInscritos();cargarInscritos();});
 $('buscarInscritosForm').addEventListener('submit',event=>{
  event.preventDefault();clearTimeout(temporizadorBusquedaInscritos);
- const hasta=$('inscritosFechaHasta'),desde=$('inscritosFechaDesde').value;
- hasta.setCustomValidity(desde&&hasta.value&&desde>hasta.value?'La fecha final debe ser igual o posterior a la inicial.':'');
- if(!event.currentTarget.reportValidity())return;
+ if(!validarFiltrosInscritos())return;
  cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true));
 });
 for(const id of ['inscritosFechaDesde','inscritosFechaHasta'])$(id).addEventListener('input',()=>$('inscritosFechaHasta').setCustomValidity(''));
@@ -1008,7 +1037,7 @@ $('buscarInscritos').addEventListener('input',()=>{
  temporizadorBusquedaInscritos=setTimeout(()=>cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true)),350);
 });
 $('limpiarBusquedaInscritos').addEventListener('click',()=>{
- clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritosForm').reset();$('inscritosFechaHasta').setCustomValidity('');
+ clearTimeout(temporizadorBusquedaInscritos);reiniciarFiltrosInscritos();
  cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true));
  $('buscarInscritos').focus();
 });

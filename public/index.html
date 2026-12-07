@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261207-filtros-inscripciones">
+  <link rel="stylesheet" href="/css/styles.css?v=20261207-reporte-documentos-filtrado">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -328,7 +328,7 @@
     <label for="buscarInscritos"><span class="label">Buscar registros</span><input id="buscarInscritos" name="buscar" type="search" class="field" maxlength="100" autocomplete="off" placeholder="Nombre, CURP, sección, teléfono o responsable"></label>
     <label for="inscritosFechaDesde"><span class="label">Registrado desde</span><input id="inscritosFechaDesde" name="fecha_desde" type="date" class="field"></label>
     <label for="inscritosFechaHasta"><span class="label">Registrado hasta</span><input id="inscritosFechaHasta" name="fecha_hasta" type="date" class="field"></label>
-    <label for="inscritosDocumentos"><span class="label">Cantidad de PDF</span><select id="inscritosDocumentos" name="documentos" class="field"><option value="">Todos</option><option value="0">Sin documentos</option><option value="1">1 PDF</option><option value="2">2 PDF</option><option value="3">3 PDF</option><option value="4">4 PDF</option><option value="5">5 PDF</option><option value="6">6 PDF</option><option value="7">7 PDF</option></select></label>
+    <div class="inscripciones-documentos-control"><label for="inscritosDocumentos"><span class="label">Cantidad de PDF</span><select id="inscritosDocumentos" name="documentos" class="field"><option value="">Todos</option><option value="0">Sin documentos</option><option value="1">1 PDF</option><option value="2">2 PDF</option><option value="3">3 PDF</option><option value="4">4 PDF</option><option value="5">5 PDF</option><option value="6">6 PDF</option><option value="7">7 PDF</option></select></label><button id="exportarDocumentacionFiltrada" type="button" class="inscripciones-exportar-pdf" aria-label="Descargar reporte de documentación por cantidad de PDF" title="Selecciona una cantidad de PDF para descargar el Excel" disabled>Excel</button></div>
     <button class="btn-primary" type="submit">Buscar</button><button id="limpiarBusquedaInscritos" class="btn-secondary" type="button">Limpiar</button>
    </form>
    <div id="contenedorInscritos" class="inscripciones-scroll" role="region" tabindex="0" aria-label="Tabla de inscripciones; usa los encabezados para ordenar"><table class="w-full text-sm"><thead class="bg-guinda text-white"><tr><th scope="col" data-col="nombre"><button type="button" class="ordenar-columna">Nombre <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="curp_mascarada"><button type="button" class="ordenar-columna">CURP <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="distrito_numero"><button type="button" class="ordenar-columna">Distrito <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="seccion_electoral"><button type="button" class="ordenar-columna">Sección <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="referente"><button type="button" class="ordenar-columna">Referente <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="invitador_nombre"><button type="button" class="ordenar-columna">Invitador <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="creado_en" aria-sort="descending"><button type="button" class="ordenar-columna">Fecha <span aria-hidden="true">↓</span></button></th><th scope="col" data-col="documentos_count"><button type="button" class="ordenar-columna">PDF <span aria-hidden="true">↕</span></button></th><th scope="col">Acciones</th></tr></thead><tbody id="tablaInscritos"></tbody></table></div>
@@ -392,6 +392,6 @@
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261207-filtros-inscripciones"></script>
+<script defer src="/js/app.js?v=20261207-reporte-documentos-filtrado"></script>
 <script defer src="/js/confirmacion.js?v=20261203-revision-humana"></script>
 </body></html>

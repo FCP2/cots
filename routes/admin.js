@@ -534,6 +534,26 @@ router.get('/reportes/layout-cot-refuerzo.xlsx',async(req,res,next)=>{
 });
 router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
  try{
+  const query=req.query||{},tabla=query.vista==='tabla';
+  if(query.vista!==undefined&&!tabla)return res.status(400).json({error:'Vista de reporte inválida.'});
+  const {documentos='',fecha_desde='',fecha_hasta='',buscar='',invitacion_id}=query;
+  const params=[],filtros=[];
+  if(tabla){
+   const fechaValida=valor=>valor===''||(typeof valor==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(valor)&&!Number.isNaN(Date.parse(`${valor}T00:00:00Z`))&&new Date(`${valor}T00:00:00Z`).toISOString().slice(0,10)===valor);
+   if(typeof documentos!=='string'||!/^[0-7]$/.test(documentos))return res.status(400).json({error:'Selecciona una cantidad de PDF entre 0 y 7.'});
+   if(!fechaValida(fecha_desde)||!fechaValida(fecha_hasta)||(fecha_desde&&fecha_hasta&&fecha_desde>fecha_hasta))return res.status(400).json({error:'Rango de fechas inválido.'});
+   if(typeof buscar!=='string'||buscar.length>100)return res.status(400).json({error:'Búsqueda inválida.'});
+   if(invitacion_id!==undefined&&(typeof invitacion_id!=='string'||!/^\d+$/.test(invitacion_id)))return res.status(400).json({error:'Invitación inválida.'});
+   if(invitacion_id!==undefined){params.push(invitacion_id);filtros.push(`s.invitacion_id=$${params.length}`);}
+   if(fecha_desde){params.push(fecha_desde);filtros.push(`s.creado_en >= ($${params.length}::date::timestamp AT TIME ZONE 'America/Mexico_City')`);}
+   if(fecha_hasta){params.push(fecha_hasta);filtros.push(`s.creado_en < (($${params.length}::date + 1)::timestamp AT TIME ZONE 'America/Mexico_City')`);}
+   const terminos=buscar.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().split(/\s+/).filter(Boolean);
+   if(terminos.length){
+    const texto=`translate(lower(concat_ws(' ',s.id::text,s.nombre,s.apellido_paterno,s.apellido_materno,s.curp,s.telefono,s.correo_electronico,s.seccion_electoral,s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,i.invitador_nombre)), 'áéíóúüñ', 'aeiouun')`;
+    params.push(terminos);filtros.push(`NOT EXISTS (SELECT 1 FROM unnest($${params.length}::text[]) AS tokens(termino) WHERE position(termino in ${texto})=0)`);
+   }
+   params.push(Number(documentos));
+  }
   const {rows}=await pool.query(`WITH historial AS (
     SELECT entidad_id,bool_or(accion='APROBAR_REVISION') AS aprobado_alguna_vez,
      array_agg(DISTINCT detalle->>'tipo') FILTER (WHERE accion='REVOCAR_DOCUMENTO' AND detalle ? 'tipo') AS pdf_revocados,
@@ -558,11 +578,13 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
    LEFT JOIN historial ON historial.entidad_id=s.id
    LEFT JOIN motivos ON motivos.entidad_id=s.id
    LEFT JOIN documentos_inscripcion doc ON doc.inscripcion_id=s.id
-   WHERE s.eliminado_en IS NULL AND s.version_captura IS NOT NULL
+   WHERE s.eliminado_en IS NULL ${tabla?(filtros.length?`AND ${filtros.join(' AND ')}`:''):`AND s.version_captura IS NOT NULL
     AND (s.revisado=true OR COALESCE(historial.aprobado_alguna_vez,false)
-     OR historial.pdf_revocados IS NOT NULL OR historial.pdf_intervenidos IS NOT NULL)
+     OR historial.pdf_revocados IS NOT NULL OR historial.pdf_intervenidos IS NOT NULL)`}
    GROUP BY s.id,i.invitador_nombre,historial.aprobado_alguna_vez,historial.pdf_revocados,historial.pdf_intervenidos,motivos.observaciones
-   ORDER BY s.distrito_numero,s.seccion_electoral,s.apellido_paterno,s.apellido_materno,s.nombre,s.id`);
+   ${tabla?`HAVING count(doc.tipo)=$${params.length}::int`:''}
+   ORDER BY s.distrito_numero,s.seccion_electoral,s.apellido_paterno,s.apellido_materno,s.nombre,s.id`,params);
+  if(tabla&&!rows.length)return res.status(404).json({error:'No hay registros activos con esos filtros y esa cantidad de PDF.'});
   const book=new ExcelJS.Workbook();book.creator='PROPUESTA COTS';
   const detalle=book.addWorksheet('Estado de documentos',{views:[{state:'frozen',ySplit:1,xSplit:2}]});
   detalle.columns=[
@@ -614,16 +636,17 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
   const resumen=book.addWorksheet('Resumen');
   resumen.columns=[{header:'Indicador',width:42},{header:'Cantidad',width:20}];
   resumen.addRows([
-   ['Registros revisados o con PDF intervenido',rows.length],['Con los 7 PDF',completos],
+   [tabla?'Registros activos con los filtros seleccionados':'Registros revisados o con PDF intervenido',rows.length],['Con los 7 PDF',completos],
    ['Con 1 a 6 PDF',parciales],['Sin PDF',sinDocumentos],['Revisados',revisados],
    ['En revisión por intervención, sin aprobación previa',soloIntervenidos],
    ['Con PDF revocado pendiente de reposición',revocadosPendientes],
    ['Con PDF cargado o reemplazado por administración',reemplazados],
-   ...DOCUMENTOS_REPORTE.map(([tipo,nombre])=>[`Falta: ${nombre}`,faltantesPorTipo[tipo]])
+   ...DOCUMENTOS_REPORTE.map(([tipo,nombre])=>[`Falta: ${nombre}`,faltantesPorTipo[tipo]]),
+   ...(tabla?[['Cantidad de PDF seleccionada',Number(documentos)],['Fecha desde',fecha_desde||'Sin límite'],['Fecha hasta',fecha_hasta||'Sin límite'],['Búsqueda',buscar||'Sin filtro']]:[])
   ]);
   resumen.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};});
   res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-   'Content-Disposition':'attachment; filename="reporte-documentacion.xlsx"','Cache-Control':'private, no-store'});
+   'Content-Disposition':`attachment; filename="${tabla?`reporte-documentacion-${documentos}-pdf`:'reporte-documentacion'}.xlsx"`,'Cache-Control':'private, no-store'});
   res.send(Buffer.from(await book.xlsx.writeBuffer()));
  }catch(e){next(e);}
 });
