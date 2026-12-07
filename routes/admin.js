@@ -219,18 +219,31 @@ router.delete('/invitaciones/:id',async(req,res,next)=>{
 });
 router.get('/inscripciones',async(req,res,next)=>{
  try{
-  const {invitacion_id:id,pagina:paginaParam='1',orden='creado_en',direccion='desc',buscar=''}=req.query;
+  const {invitacion_id:id,pagina:paginaParam='1',orden='creado_en',direccion='desc',buscar='',fecha_desde='',fecha_hasta='',documentos=''}=req.query;
   if(id!==undefined&&!/^\d+$/.test(String(id)))return res.status(400).json({error:'Filtro de invitación inválido'});
   if(!/^[1-9]\d{0,8}$/.test(String(paginaParam)))return res.status(400).json({error:'Página inválida'});
   if(typeof buscar!=='string'||buscar.length>100)return res.status(400).json({error:'La búsqueda debe tener como máximo 100 caracteres.'});
-  const columnas={nombre:"concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno)",curp_mascarada:'s.curp',distrito_numero:'s.distrito_numero',seccion_electoral:'s.seccion_electoral',referente:"concat_ws(' ',s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno)",invitador_nombre:'i.invitador_nombre',creado_en:'s.creado_en'};
+  const fechaValida=valor=>valor===''||(typeof valor==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(valor)&&!Number.isNaN(Date.parse(`${valor}T00:00:00Z`))&&new Date(`${valor}T00:00:00Z`).toISOString().slice(0,10)===valor);
+  if(!fechaValida(fecha_desde)||!fechaValida(fecha_hasta)||fecha_desde&&fecha_hasta&&fecha_desde>fecha_hasta)return res.status(400).json({error:'Rango de fechas inválido'});
+  if(typeof documentos!=='string'||documentos!==''&&!/^[0-7]$/.test(documentos))return res.status(400).json({error:'Cantidad de documentos inválida'});
+  const columnas={nombre:"concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno)",curp_mascarada:'s.curp',distrito_numero:'s.distrito_numero',seccion_electoral:'s.seccion_electoral',referente:"concat_ws(' ',s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno)",invitador_nombre:'i.invitador_nombre',creado_en:'s.creado_en',documentos_count:'docs.documentos_count'};
   if(typeof orden!=='string'||typeof direccion!=='string'||!Object.hasOwn(columnas,orden)||!['asc','desc'].includes(direccion))return res.status(400).json({error:'Orden inválido'});
   const filtro=id||null;
   const terminos=buscar.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim().toLowerCase().split(/\s+/).filter(Boolean);
   const texto=`translate(lower(concat_ws(' ',s.id::text,s.nombre,s.apellido_paterno,s.apellido_materno,s.curp,s.telefono,s.correo_electronico,s.seccion_electoral,s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,i.invitador_nombre)), 'áéíóúüñ', 'aeiouun')`;
-  const where=indice=>`s.eliminado_en IS NULL AND ($1::bigint IS NULL OR s.invitacion_id=$1)${terminos.length?` AND NOT EXISTS (SELECT 1 FROM unnest($${indice}::text[]) AS tokens(termino) WHERE position(termino in ${texto})=0)`:''}`;
-  const conteo=await pool.query(`SELECT count(*)::int AS total FROM inscripciones s ${terminos.length?'JOIN invitaciones i ON i.id=s.invitacion_id':''} WHERE ${where(2)}`,[filtro,...(terminos.length?[terminos]:[])]);
+  const condiciones=params=>{
+   const partes=['s.eliminado_en IS NULL','($1::bigint IS NULL OR s.invitacion_id=$1)'];
+   if(terminos.length){params.push(terminos);partes.push(`NOT EXISTS (SELECT 1 FROM unnest($${params.length}::text[]) AS tokens(termino) WHERE position(termino in ${texto})=0)`);}
+   if(fecha_desde){params.push(fecha_desde);partes.push(`s.creado_en >= ($${params.length}::date::timestamp AT TIME ZONE 'America/Mexico_City')`);}
+   if(fecha_hasta){params.push(fecha_hasta);partes.push(`s.creado_en < (($${params.length}::date + 1)::timestamp AT TIME ZONE 'America/Mexico_City')`);}
+   if(documentos!==''){params.push(Number(documentos));partes.push(`docs.documentos_count=$${params.length}`);}
+   return partes.join(' AND ');
+  };
+  const contarParams=[filtro],contarWhere=condiciones(contarParams);
+  const documentosJoin=`LEFT JOIN LATERAL (SELECT count(*)::int AS documentos_count FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) docs ON true`;
+  const conteo=await pool.query(`SELECT count(*)::int AS total FROM inscripciones s ${terminos.length?'JOIN invitaciones i ON i.id=s.invitacion_id':''} ${documentos!==''?documentosJoin:''} WHERE ${contarWhere}`,contarParams);
   const total=conteo.rows[0].total,paginas=Math.max(1,Math.ceil(total/20)),pagina=Math.min(Number(paginaParam),paginas);
+  const datosParams=[filtro,(pagina-1)*20],datosWhere=condiciones(datosParams);
   const {rows}=await pool.query(`SELECT s.id,s.nombre,s.apellido_paterno,s.apellido_materno,s.edad,
     s.telefono,s.correo_electronico,s.distrito_numero,s.seccion_electoral,
     s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,
@@ -239,9 +252,10 @@ router.get('/inscripciones',async(req,res,next)=>{
     ultima.usuario_id AS ultimo_admin_id,ultima.admin_nombre AS ultimo_admin_nombre,
     COALESCE(substring(s.curp,1,4)||'**********'||right(s.curp,4),'No proporcionada') AS curp_mascarada,
     d.cabecera,
-    (SELECT count(*)::int FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id) AS documentos_count
+    docs.documentos_count
     FROM inscripciones s JOIN invitaciones i ON i.id=s.invitacion_id
     JOIN distritos_federales d ON d.numero=s.distrito_numero
+    ${documentosJoin}
     LEFT JOIN LATERAL (
      SELECT a.accion,a.creado_en,a.usuario_id,
       concat_ws(' ',u.nombre,u.apellido_paterno,u.apellido_materno) AS admin_nombre
@@ -250,9 +264,9 @@ router.get('/inscripciones',async(req,res,next)=>{
       AND a.accion IN ('APROBAR_REVISION','REABRIR_REVISION','REVOCAR_DOCUMENTO','REEMPLAZAR_DOCUMENTO','AGREGAR_DOCUMENTO')
      ORDER BY a.creado_en DESC,a.id DESC LIMIT 1
     ) ultima ON true
-    WHERE ${where(3)}
+    WHERE ${datosWhere}
     ORDER BY ${columnas[orden]} ${direccion.toUpperCase()} NULLS LAST,s.id DESC
-    LIMIT 20 OFFSET $2`,[filtro,(pagina-1)*20,...(terminos.length?[terminos]:[])]);
+    LIMIT 20 OFFSET $2`,datosParams);
   res.set('Cache-Control','no-store').json({registros:rows,total,pagina,paginas});
  }catch(e){next(e);}
 });
@@ -362,6 +376,37 @@ router.delete('/inscripciones/:id/documentos/:tipo',async(req,res,next)=>{
   res.set('Cache-Control','no-store').json({ok:true,reabierto,archivo_eliminado});
  }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});next(e);}finally{c?.release();}
 });
+router.delete('/inscripciones/:id/documentos',async(req,res,next)=>{
+ if(!/^\d+$/.test(req.params.id))return res.status(400).json({error:'Inscripción no válida.'});
+ const parsed=z.object({
+  tipos:z.array(z.enum([...TIPOS_DOCUMENTO])).min(1).max(TIPOS_DOCUMENTO.size)
+   .refine(tipos=>new Set(tipos).size===tipos.length),
+  observacion:z.string().trim().min(5).max(1000)
+ }).strict().safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:'Selecciona documentos distintos y escribe una observación de 5 a 1000 caracteres.'});
+ const base=directorioFotos();
+ if(!base||(process.env.NODE_ENV==='production'&&!(await fs.stat(base).catch(()=>null))?.isDirectory()))
+  return res.status(503).json({error:'El disco de documentos no está disponible.'});
+ let c;
+ try{
+  c=await pool.connect();await c.query('BEGIN');
+  const {rows}=await c.query('SELECT id,revisado FROM inscripciones WHERE id=$1 AND eliminado_en IS NULL FOR UPDATE',[req.params.id]);
+  if(!rows.length){await c.query('ROLLBACK');return res.status(404).json({error:'Registro no encontrado.'});}
+  const eliminados=await c.query(`DELETE FROM documentos_inscripcion
+   WHERE inscripcion_id=$1 AND tipo=ANY($2::text[]) RETURNING tipo,archivo`,[req.params.id,parsed.data.tipos]);
+  if(eliminados.rows.length!==parsed.data.tipos.length){
+   await c.query('ROLLBACK');return res.status(409).json({error:'La lista de PDF cambió. Abre los adjuntos de nuevo antes de revocar.'});
+  }
+  const reabierto=Boolean(rows[0].revisado);
+  if(reabierto)await c.query('UPDATE inscripciones SET revisado=false,revisado_en=NULL,revisado_por=NULL WHERE id=$1',[req.params.id]);
+  for(const doc of eliminados.rows)await audit(c,req.usuario.id,'REVOCAR_DOCUMENTO','inscripciones',req.params.id,
+   {tipo:doc.tipo,reabierto,observacion:parsed.data.observacion});
+  await c.query('COMMIT');
+  const archivos=await Promise.all(eliminados.rows.map(doc=>borrarAnterior(pool,path.join(base,'documentos'),doc.archivo)));
+  res.set('Cache-Control','no-store').json({ok:true,revocados:eliminados.rows.map(doc=>doc.tipo),reabierto,
+   archivos_eliminados:archivos.filter(Boolean).length,archivos_pendientes:archivos.filter(valor=>!valor).length});
+ }catch(e){if(c)await c.query('ROLLBACK').catch(()=>{});next(e);}finally{c?.release();}
+});
 router.get('/inscripciones/:id/documentos/:tipo',async(req,res,next)=>{
  if(!/^\d+$/.test(req.params.id)||!TIPOS_DOCUMENTO.has(req.params.tipo))
   return res.status(400).json({error:'Documento no válido'});
@@ -375,6 +420,8 @@ router.get('/inscripciones/:id/documentos/:tipo',async(req,res,next)=>{
   if(!base)return res.sendStatus(503);
   const destino=path.join(base,'documentos',archivo);
   if(!(await fs.stat(destino).catch(()=>null))?.isFile())return res.sendStatus(404);
+  const csp=String(res.getHeader('Content-Security-Policy')||'');
+  if(csp)res.set('Content-Security-Policy',csp.replace(/frame-ancestors 'none'/i,"frame-ancestors 'self'"));
   res.set({'Cache-Control':'private, no-store','Content-Disposition':'inline; filename="documento.pdf"'});
   res.type('application/pdf').sendFile(destino);
  }catch(e){next(e);}

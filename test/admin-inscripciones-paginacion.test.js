@@ -25,12 +25,38 @@ test('inscripciones entrega páginas de 20, ordena en SQL y conserva el filtro',
   assert.equal(code,200);
   assert.deepEqual(body,{registros:[{id:21,documentos_count:2}],total:45,pagina:2,paginas:3});
   assert.match(calls[1].sql,/FROM documentos_inscripcion doc WHERE doc.inscripcion_id=s.id/);
+  assert.match(calls[1].sql,/docs.documentos_count/);
   assert.match(calls[1].sql,/LEFT JOIN LATERAL/);
   assert.match(calls[1].sql,/ultima\.admin_nombre AS ultimo_admin_nombre/);
   assert.deepEqual(calls[0].params,['9']);
   assert.deepEqual(calls[1].params,['9',20]);
   assert.match(calls[1].sql,/ORDER BY concat_ws\(' ',s.nombre,s.apellido_paterno,s.apellido_materno\) ASC NULLS LAST,s.id DESC/);
   assert.match(calls[1].sql,/LIMIT 20 OFFSET \$2/);
+ }finally{pool.query=original;}
+});
+
+test('filtra fechas locales y cantidad de PDF antes de paginar; ordena el total de documentos en SQL',async()=>{
+ const original=pool.query,calls=[];
+ pool.query=async(sql,params)=>{
+  calls.push({sql,params});
+  return sql.startsWith('SELECT count(*)::int AS total')?{rows:[{total:41}]}:{rows:[{id:8,documentos_count:7}]};
+ };
+ try{
+  const {body,code}=await consultar({fecha_desde:'2026-12-01',fecha_hasta:'2026-12-07',documentos:'7',orden:'documentos_count',direccion:'desc',pagina:'2'});
+  assert.equal(code,200);assert.equal(body.pagina,2);
+  assert.deepEqual(calls[0].params,[null,'2026-12-01','2026-12-07',7]);
+  assert.deepEqual(calls[1].params,[null,20,'2026-12-01','2026-12-07',7]);
+  for(const call of calls){
+   assert.match(call.sql,/s\.creado_en >= \(\$\d+::date::timestamp AT TIME ZONE 'America\/Mexico_City'\)/);
+   assert.match(call.sql,/s\.creado_en < \(\(\$\d+::date \+ 1\)::timestamp AT TIME ZONE 'America\/Mexico_City'\)/);
+   assert.match(call.sql,/docs\.documentos_count=\$\d+/);
+  }
+  assert.match(calls[1].sql,/ORDER BY docs\.documentos_count DESC NULLS LAST,s.id DESC/);
+  assert.match(calls[1].sql,/LIMIT 20 OFFSET \$2/);
+  assert.equal((await consultar({fecha_desde:'2026-12-08',fecha_hasta:'2026-12-07'})).code,400);
+  assert.equal((await consultar({fecha_desde:'2026-02-30'})).code,400);
+  assert.equal((await consultar({documentos:'8'})).code,400);
+  assert.equal((await consultar({documentos:['1','2']})).code,400);
  }finally{pool.query=original;}
 });
 

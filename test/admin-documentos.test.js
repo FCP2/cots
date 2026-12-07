@@ -11,7 +11,7 @@ const {auth,admin}=require('../middleware/auth');
 const handler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.get).route.stack[0].handle;
 const deleteHandler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.delete).route.stack[0].handle;
 const putHandler=(route)=>router.stack.find(x=>x.route?.path===route&&x.route.methods.put).route.stack.at(-1).handle;
-function response(){const state={status:200,body:null,archivo:null,headers:null};return {state,res:{status(n){state.status=n;return this;},set(h,v){state.headers=typeof h==='string'?{[h]:v}:h;return this;},json(v){state.body=v;return this;},sendStatus(n){state.status=n;return this;},type(){return this;},sendFile(p){state.archivo=p;return this;}}};}
+function response(){const state={status:200,body:null,archivo:null,headers:null};return {state,res:{status(n){state.status=n;return this;},set(h,v){state.headers={...state.headers,...(typeof h==='string'?{[h]:v}:h)};return this;},getHeader(n){return state.headers?.[n];},json(v){state.body=v;return this;},sendStatus(n){state.status=n;return this;},type(){return this;},sendFile(p){state.archivo=p;return this;}}};}
 
 test('ambas rutas de documentos permanecen detrás de autenticación administrativa',()=>{
  assert.deepEqual(router.stack.filter(layer=>!layer.route).map(layer=>layer.handle),[auth,admin]);
@@ -51,9 +51,11 @@ test('PDF administrativo valida tipo, ID y nombre de archivo antes de servirlo',
  pool.query=async(sql,params)=>({rows:[{archivo}]});
  try{
   const route=handler('/inscripciones/:id/documentos/:tipo'),out=response();let error;
+  out.res.set('Content-Security-Policy',"default-src 'self'; object-src 'none'; frame-ancestors 'none'");
   await route({params:{id:'42',tipo:'ine_frente'}},out.res,e=>{error=e;});
   assert.ifError(error);assert.equal(out.state.archivo,path.join(dir,'documentos',archivo));
   assert.equal(out.state.headers['Content-Disposition'],'inline; filename="documento.pdf"');
+  assert.match(out.state.headers['Content-Security-Policy'],/object-src 'none'; frame-ancestors 'self'/);
   pool.query=async()=>{throw Error('No debería consultar SQL');};
   const invalid=response();await route({params:{id:'42',tipo:'../../ine_frente'}},invalid.res,e=>{error=e;});
   assert.ifError(error);assert.equal(invalid.state.status,400);
@@ -112,6 +114,67 @@ test('revocar sin observación rechaza la solicitud antes de modificar el regist
   }
   assert.equal(conexiones,0);
  }finally{pool.connect=original;}
+});
+
+test('revoca varios PDF en una transacción y conserva la observación por documento',async()=>{
+ const original=pool.query,oldConnect=pool.connect,oldDir=process.env.PHOTO_STORAGE_DIR;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-revocacion-lote-')),carpeta=path.join(dir,'documentos');
+ const archivos=['123e4567-e89b-12d3-a456-426614174001.pdf','123e4567-e89b-12d3-a456-426614174002.pdf'];
+ await fs.mkdir(carpeta);for(const archivo of archivos)await fs.writeFile(path.join(carpeta,archivo),'PDF previo');
+ process.env.PHOTO_STORAGE_DIR=dir;
+ const calls=[];
+ pool.connect=async()=>({query:async(sql,params)=>{
+  calls.push({sql,params});
+  if(sql.includes('SELECT id,revisado FROM inscripciones'))return {rows:[{id:42,revisado:true}]};
+  if(sql.includes('DELETE FROM documentos_inscripcion'))return {rows:[{tipo:'ine_frente',archivo:archivos[0]},{tipo:'ine_reverso',archivo:archivos[1]}]};
+  if(sql==='COMMIT')for(const archivo of archivos)assert.equal((await fs.stat(path.join(carpeta,archivo))).isFile(),true);
+  return {rows:[]};
+ },release(){}});
+ pool.query=async()=>({rows:[]});
+ try{
+  const out=response();let error;
+  await deleteHandler('/inscripciones/:id/documentos')({params:{id:'42'},body:{tipos:['ine_frente','ine_reverso'],observacion:'Ambos PDF son ilegibles.'},usuario:{id:7}},out.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(out.state.body.ok,true);assert.equal(out.state.body.reabierto,true);
+  assert.equal(out.state.body.archivos_eliminados,2);
+  assert.equal(calls.filter(x=>x.sql==='COMMIT').length,1);
+  assert.equal(calls.filter(x=>x.sql.includes('SET revisado=false')).length,1);
+  const auditorias=calls.filter(x=>x.params?.includes('REVOCAR_DOCUMENTO'));
+  assert.equal(auditorias.length,2);
+  assert.deepEqual(auditorias.map(x=>JSON.parse(x.params[4]).observacion),['Ambos PDF son ilegibles.','Ambos PDF son ilegibles.']);
+  for(const archivo of archivos)await assert.rejects(fs.stat(path.join(carpeta,archivo)),{code:'ENOENT'});
+ }finally{
+  pool.query=original;pool.connect=oldConnect;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
+});
+
+test('rechaza un lote desactualizado o duplicado sin confirmar revocaciones parciales',async()=>{
+ const original=pool.connect,oldDir=process.env.PHOTO_STORAGE_DIR;
+ const dir=await fs.mkdtemp(path.join(os.tmpdir(),'cots-revocacion-invalida-'));
+ process.env.PHOTO_STORAGE_DIR=dir;
+ const calls=[];
+ pool.connect=async()=>({query:async(sql,params)=>{
+  calls.push({sql,params});
+  if(sql.includes('SELECT id,revisado FROM inscripciones'))return {rows:[{id:42,revisado:false}]};
+  if(sql.includes('DELETE FROM documentos_inscripcion'))return {rows:[{tipo:'ine_frente',archivo:'123e4567-e89b-12d3-a456-426614174001.pdf'}]};
+  return {rows:[]};
+ },release(){}});
+ try{
+  const route=deleteHandler('/inscripciones/:id/documentos');let error;
+  const repetido=response();
+  await route({params:{id:'42'},body:{tipos:['ine_frente','ine_frente'],observacion:'PDF ilegible'},usuario:{id:7}},repetido.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(repetido.state.status,400);assert.equal(calls.length,0);
+  const desactualizado=response();
+  await route({params:{id:'42'},body:{tipos:['ine_frente','ine_reverso'],observacion:'PDF ilegible'},usuario:{id:7}},desactualizado.res,e=>{error=e;});
+  assert.ifError(error);assert.equal(desactualizado.state.status,409);
+  assert.equal(calls.some(x=>x.sql==='ROLLBACK'),true);
+  assert.equal(calls.some(x=>x.sql==='COMMIT'||x.params?.includes('REVOCAR_DOCUMENTO')),false);
+ }finally{
+  pool.connect=original;
+  if(oldDir===undefined)delete process.env.PHOTO_STORAGE_DIR;else process.env.PHOTO_STORAGE_DIR=oldDir;
+  await fs.rm(dir,{recursive:true,force:true});
+ }
 });
 
 test('administración reemplaza un solo PDF, reabre el registro y borra el anterior tras confirmar',async()=>{

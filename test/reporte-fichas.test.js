@@ -5,7 +5,7 @@ const fs=require('node:fs/promises');
 const os=require('node:os');
 const path=require('node:path');
 const sharp=require('sharp');
-const {preparar,resolver,renderPDF}=require('../services/reporte-fichas');
+const {preparar,resolver,renderPDF,fotoDisponible}=require('../services/reporte-fichas');
 
 const base={nombre:'MARÍA',apellido_paterno:'PÉREZ',apellido_materno:'LÓPEZ',curp:null,rfc:null,homoclave:null,telefono:'5512345678',distrito_numero:17,seccion_electoral:'1234',creado_en:'2026-11-27T12:00:00Z',nivel_estudios:'LICENCIATURA',estatus_estudios:'TITULADO',cursos:'CURSO DE ÉTICA',sin_experiencia_laboral:false,experiencias:[{puesto:'ANALISTA',institucion:'INSTITUTO',periodo_inicio:'2020-01',periodo_fin:'2021-06'}]};
 test('omite duplicados verificables y conserva el registro con ficha más completa',()=>{
@@ -17,6 +17,12 @@ test('omite duplicados verificables y conserva el registro con ficha más comple
 test('nombres idénticos sin RFC ni CURP se revisan antes de unificar',()=>{
  const p=preparar([{...base,id:1},{...base,id:2}]);
  assert.equal(p.items.length,2);assert.equal(p.duplicates.length,0);assert.equal(p.groups.length,1);
+});
+test('ordena cada grupo para que la última opción corresponda al ID mayor',()=>{
+ const p=preparar([{...base,id:20},{...base,id:10}]);
+ assert.equal(p.groups.length,1);
+ assert.deepEqual(p.groups[0].registros.map(r=>r.id),[10,20]);
+ assert.deepEqual(resolver(p,{[p.groups[0].id]:'20'}).map(r=>r.id),[20]);
 });
 test('HDO consolida nombre normalizado, teléfono, distrito y sección sin mezclar RFC distintos',()=>{
  const filas=[{...base,id:1,nombre:'MARÍA'},{...base,id:2,nombre:'maría'},
@@ -32,6 +38,18 @@ test('HDO pide revisión si un identificador repetido pertenece a nombres difere
   {...base,id:2,nombre:'ANA',apellido_paterno:'MARTÍNEZ',rfc:'VIGF941127',homoclave:'LU7'}],{deduplicarNombre:true});
  assert.equal(p.items.length,2);
  assert.equal(p.groups.length,1);
+ assert.throws(()=>resolver(p,{}),/Revisa las coincidencias/);
+});
+test('HDO señala mismo nombre y sección 0094 aunque cambien teléfono, distrito e identificador',()=>{
+ const registro={...base,nombre:'ANA MARÍA',apellido_paterno:'LÓPEZ',apellido_materno:'PÉREZ',seccion_electoral:'0094'};
+ const p=preparar([
+  {...registro,id:1,telefono:'5512345678',distrito_numero:17,rfc:'LOPA900101',homoclave:'A01',curp:'LOPA900101MDFPRR01'},
+  {...registro,id:2,apellido_materno:'PEREZ',telefono:'5512345679',distrito_numero:18,seccion_electoral:'94',rfc:'LOPA900101',homoclave:'A02',curp:'LOPA900101MDFPRR02'}
+ ],{deduplicarNombre:true});
+ assert.equal(p.items.length,2);
+ assert.equal(p.duplicates.length,0);
+ assert.equal(p.groups.length,1);
+ assert.deepEqual(new Set(p.groups[0].registros.map(r=>r.id)),new Set([1,2]));
  assert.throws(()=>resolver(p,{}),/Revisa las coincidencias/);
 });
 test('señala variantes de escritura y exige una decisión explícita',()=>{
@@ -74,4 +92,11 @@ test('inserta la fotografía real en el PDF cuando el archivo está disponible',
 test('rechaza una fotografía registrada cuyo archivo no existe',async()=>{
  const r=preparar([{...base,id:72,cabecera:'CD. NEZAHUALCÓYOTL',foto_archivo:'00000000-0000-4000-8000-000000000002.jpg'}]).items[0];
  await assert.rejects(renderPDF(r),/fotografía registrada no está disponible/);
+});
+test('comprueba muchas fotografías ausentes sin cerrar el proceso',async()=>{
+ const sinArchivo={foto_archivo:'00000000-0000-4000-8000-000000009999.jpg'};
+ for(let i=0;i<1050;i+=25){
+  const disponibles=await Promise.all(Array.from({length:25},()=>fotoDisponible(sinArchivo)));
+  assert.equal(disponibles.some(Boolean),false);
+ }
 });

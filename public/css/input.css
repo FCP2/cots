@@ -13,13 +13,14 @@
   .loader { @apply inline-block h-4 w-4 rounded-full border-2 border-current border-r-transparent align-[-0.15em] animate-spin; }
   .inscripciones-scroll { @apply overflow-auto; }
   .inscripciones-busqueda { display:flex; align-items:end; flex-wrap:wrap; gap:.6rem; }
-  .inscripciones-busqueda label { flex:1 1 18rem; min-inline-size:0; }
+  .inscripciones-busqueda label { flex:1 1 11rem; min-inline-size:0; }
+  .inscripciones-busqueda label:first-child { flex:2 1 18rem; }
   .inscripciones-busqueda button { min-block-size:2.6rem; }
-  .inscripciones-busqueda input:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
+  .inscripciones-busqueda :is(input,select):focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
   .inscripciones-scroll.is-scrollable { overscroll-behavior: contain; }
   .inscripciones-scroll thead th { @apply sticky top-0 bg-guinda p-3 text-left; }
   #contenedorInscritos { max-inline-size: 100%; }
-  #contenedorInscritos table { min-inline-size: 920px; border-collapse: separate; border-spacing: 0; }
+  #contenedorInscritos table { min-inline-size: 980px; border-collapse: separate; border-spacing: 0; }
   #contenedorInscritos thead th { z-index: 2; }
   #contenedorInscritos th:has(> .ordenar-columna) { padding: 0; }
   #contenedorInscritos .ordenar-columna { display: block; inline-size: 100%; min-block-size: 44px; padding: 0.75rem; text-align: left; }
@@ -389,20 +390,27 @@ body:has(#loginVista:not(.hidden)) > header {
 #adminFichaDialog .confirm-kicker { color:#9a7141; font-size:.72rem; font-weight:800; letter-spacing:.12em; text-transform:uppercase; }
 #adminFichaDialog .admin-ficha-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.6rem; }
 #adminFichaDialog .curriculum-sheet { border:0; border-radius:0; box-shadow:none; }
-#adminDocumentosDialog { width:min(36rem,calc(100vw - 2rem)); max-width:none; max-height:calc(100dvh - 2rem); padding:0; border:1px solid #ddc9a3; border-radius:1rem; background:#fff; box-shadow:0 24px 70px #4e12233d; overflow:auto; }
+#adminDocumentosDialog { width:min(84rem,calc(100vw - 2rem)); max-width:none; height:min(90dvh,54rem); max-height:calc(100dvh - 2rem); padding:0; border:1px solid #ddc9a3; border-radius:1rem; background:#fff; box-shadow:0 24px 70px #4e12233d; overflow:hidden; }
+#adminDocumentosDialog[open] { display:flex; flex-direction:column; }
 #adminDocumentosDialog:modal { overscroll-behavior:contain; }
 #adminDocumentosDialog::backdrop { background:#24141bbb; overflow:hidden; overscroll-behavior:contain; }
-.admin-documentos-header { display:flex; align-items:start; justify-content:space-between; flex-wrap:wrap; gap:1rem; padding:1.4rem; border-top:4px solid #bc955c; border-bottom:1px solid #e8dfd6; background:#faf8f5; }
+.admin-documentos-header { display:flex; align-items:start; justify-content:space-between; flex-wrap:wrap; gap:1rem; padding:1rem 1.4rem; border-top:4px solid #bc955c; border-bottom:1px solid #e8dfd6; background:#faf8f5; }
 .admin-documentos-header h1 { margin:.2rem 0; color:#4e1223; font-family:Georgia,serif; font-size:1.55rem; }
 .admin-documentos-header p { margin:0; color:#675d59; font-size:.85rem; }
-.admin-documentos-lista { display:grid; gap:.65rem; margin:0; padding:1.4rem; list-style:none; }
-.admin-documento-item { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.75rem; padding:.85rem 1rem; border:1px solid #eee4d8; border-radius:.7rem; background:#fff; }
+.admin-documentos-layout { display:grid; grid-template-columns:minmax(19rem,25rem) minmax(0,1fr); flex:1; min-block-size:0; }
+.admin-documentos-lateral { min-block-size:0; overflow-y:auto; overscroll-behavior:contain; padding:1rem; border-right:1px solid #e8dfd6; }
+.admin-documentos-lateral h2,.admin-documentos-visor h2 { color:#4e1223; font-size:1rem; font-weight:800; }
+.admin-documentos-lateral > p { margin-top:.3rem; color:#675d59; font-size:.8rem; line-height:1.45; }
+.admin-documentos-lista { display:grid; gap:.65rem; margin:1rem 0 0; padding:0; list-style:none; }
+.admin-documento-item { display:grid; gap:.65rem; padding:.8rem; border:1px solid #eee4d8; border-radius:.7rem; background:#fff; }
 .admin-documento-item strong { display:block; color:#4e1223; font-size:.9rem; }
 .admin-documento-item small { display:block; margin-top:.25rem; color:#675d59; }
 .admin-documento-item .admin-documento-pendiente { color:#9c2333; font-weight:700; }
 .admin-documento-acciones { display:flex; align-items:center; flex-wrap:wrap; gap:.5rem; }
-.admin-documento-abrir { display:inline-flex; align-items:center; min-block-size:2.5rem; padding:.45rem .8rem; border-radius:.5rem; background:#691c32; color:white; font-size:.8rem; font-weight:700; text-decoration:none; }
+.admin-documento-abrir { display:inline-flex; align-items:center; min-block-size:2.5rem; padding:.45rem .8rem; border:0; border-radius:.5rem; background:#691c32; color:white; font-size:.8rem; font-weight:700; text-decoration:none; cursor:pointer; }
+.admin-documento-abrir[hidden] { display:none; }
 .admin-documento-abrir:hover { background:#4e1223; }
+.admin-documento-abrir[aria-pressed="true"] { box-shadow:0 0 0 2px #bc955c inset; }
 .admin-documento-abrir:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
 .admin-documento-reemplazar { min-block-size:2.5rem; padding:.45rem .8rem; border:1px solid #bc955c; border-radius:.5rem; background:#faf8f5; color:#4e1223; font-size:.8rem; font-weight:700; }
 .admin-documento-reemplazar:hover { background:color-mix(in srgb,#bc955c 16%,#faf8f5); }
@@ -410,6 +418,32 @@ body:has(#loginVista:not(.hidden)) > header {
 .admin-documento-revocar { min-block-size:2.5rem; padding:.45rem .8rem; border:1px solid #a33445; border-radius:.5rem; background:#fff; color:#8b2331; font-size:.8rem; font-weight:700; }
 .admin-documento-revocar:hover { background:color-mix(in srgb,#a33445 8%,#fff); }
 .admin-documento-revocar:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
+.admin-documento-revocar:disabled { opacity:.5; cursor:not-allowed; }
+.admin-documento-marca { display:inline-flex; align-items:center; gap:.45rem; width:max-content; max-width:100%; min-block-size:2rem; color:#8b2331; font-size:.82rem; font-weight:700; cursor:pointer; }
+.admin-documento-marca input { inline-size:1.1rem; block-size:1.1rem; accent-color:#8b2331; }
+.admin-documento-marca input:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
+.admin-documento-item:has(.admin-documento-marca input:checked) { border-color:#a33445; background:color-mix(in srgb,#a33445 5%,#fff); }
+.admin-documentos-visor { display:flex; flex-direction:column; min-inline-size:0; min-block-size:0; background:#f2eee9; }
+.admin-documentos-visor-barra { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.5rem; padding:.7rem 1rem; border-bottom:1px solid #e8dfd6; background:#fff; }
+.admin-documento-preview-frame { flex:1; inline-size:100%; min-block-size:0; border:0; background:#fff; }
+.admin-documento-preview-frame[hidden] { display:none; }
+.admin-documento-preview-vacio { display:grid; flex:1; place-items:center; padding:2rem; color:#675d59; text-align:center; }
+.admin-documento-preview-vacio[hidden] { display:none; }
+.admin-documentos-revision { display:grid; gap:.45rem; padding:.85rem 1.4rem 1rem; border-top:1px solid #e8dfd6; background:#faf8f5; }
+.admin-documentos-revision label { color:#4e1223; font-size:.9rem; font-weight:800; }
+.admin-documentos-revision > p { color:#675d59; font-size:.78rem; }
+.admin-documentos-revision textarea { min-block-size:3.5rem; max-block-size:7rem; resize:vertical; }
+.admin-documentos-revision-acciones { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:.6rem; }
+.admin-documentos-revision-acciones p { color:#675d59; font-size:.82rem; }
+.admin-documentos-revision-botones { display:flex; flex-wrap:wrap; gap:.6rem; }
+.admin-documentos-revision-botones .btn-primary[hidden] { display:none; }
+@media (max-width:48rem) {
+ #adminDocumentosDialog { height:calc(100dvh - 1rem); max-height:calc(100dvh - 1rem); width:calc(100vw - 1rem); }
+ .admin-documentos-layout { display:flex; flex-direction:column; overflow-y:auto; }
+ .admin-documentos-lateral { flex:none; max-block-size:34vh; border-right:0; border-bottom:1px solid #e8dfd6; }
+ .admin-documentos-visor { flex:1; min-block-size:18rem; }
+ .admin-documentos-revision { padding:.8rem 1rem; }
+}
 .revision-presencia-panel { margin-bottom:1rem; padding:.85rem 1rem; border:1px solid #ddc9a3; border-radius:.75rem; background:#faf8f5; }
 .revision-presencia-panel h4 { color:#4e1223; font-weight:800; }
 .revision-presencia-leyenda { display:flex; flex-wrap:wrap; gap:.6rem; margin-top:.7rem; }
@@ -427,6 +461,11 @@ body:has(#loginVista:not(.hidden)) > header {
 .report-fichas-form .field:focus-visible,.fichas-review .field:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
 .report-fichas-form .field:user-invalid,.fichas-review .field:user-invalid { border-color:#a33445; }
 .fichas-review { padding:1rem; margin-block:.6rem; border:1px solid #ddc9a3; border-radius:.65rem; background:#faf8f5; }
+.hdo-auto-label { display:flex; align-items:flex-start; gap:.55rem; color:#691c32; font-size:.9rem; font-weight:650; line-height:1.45; cursor:pointer; }
+.hdo-auto-label[hidden] { display:none; }
+.hdo-auto-label input { flex:none; inline-size:1.1rem; block-size:1.1rem; margin-top:.12rem; accent-color:#691c32; }
+.hdo-auto-label input:focus-visible,.hdo-review-list:focus-visible { outline:2px solid #bc955c; outline-offset:2px; }
+.hdo-review-list { max-block-size:min(36rem,60vh); overflow-y:auto; overscroll-behavior:contain; scrollbar-gutter:stable; }
 @media (min-width:48rem) { .report-fichas-form { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; } }
 
 @page { size:letter portrait; margin:.45in; }

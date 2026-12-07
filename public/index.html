@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/vendor/sweetalert2.min.css">
-  <link rel="stylesheet" href="/css/styles.css?v=20261204-presencia-revision">
+  <link rel="stylesheet" href="/css/styles.css?v=20261207-filtros-inscripciones">
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen">
 <header class="bg-guinda text-white px-4 py-5 shadow">
@@ -322,13 +322,16 @@
   <div id="panelSeguimiento" class="hidden space-y-5" hidden>
   <div class="card"><h3 class="font-extrabold text-lg text-guinda mb-3">Seguimiento de invitaciones</h3><p class="text-sm text-slate-500 mb-3">Las acciones afectan únicamente la invitación seleccionada.</p><div id="contenedorInvitaciones" class="invitation-scroll" tabindex="0" aria-label="Tabla de invitaciones; desplázate para ver más códigos"><table class="w-full text-sm"><thead class="bg-guinda text-white"><tr><th class="p-3 text-left">Responsable</th><th class="p-3 text-left">Equipo</th><th class="p-3">Inscripciones</th><th class="p-3">Vencimiento</th><th class="p-3">Estado</th><th class="p-3">Acciones</th></tr></thead><tbody id="tablaInvitaciones"></tbody></table></div></div>
   <div class="card"><div class="flex flex-wrap justify-between gap-3 mb-3"><h3 id="tituloInscritos" class="font-extrabold text-lg text-guinda">Inscripciones recibidas</h3><button id="verTodas" class="btn-secondary" type="button">Ver todas</button></div>
-   <p class="text-xs text-slate-500 mb-3">Las CURP proporcionadas aparecen parcialmente ocultas. Se muestran 20 registros por página.</p>
+   <p class="text-xs text-slate-500 mb-3">Las CURP proporcionadas aparecen parcialmente ocultas. Se muestran 20 registros por página. Pulsa el encabezado PDF para ordenar primero los registros con más documentos.</p>
    <section class="revision-presencia-panel" aria-labelledby="revisionPresenciaTitulo"><h4 id="revisionPresenciaTitulo">Revisión en curso</h4><div id="revisionPresenciaLeyenda" class="revision-presencia-leyenda"><span class="text-xs text-slate-600">Consultando revisores…</span></div></section>
    <form id="buscarInscritosForm" class="inscripciones-busqueda mb-3" role="search" aria-label="Buscar en todos los registros">
     <label for="buscarInscritos"><span class="label">Buscar registros</span><input id="buscarInscritos" name="buscar" type="search" class="field" maxlength="100" autocomplete="off" placeholder="Nombre, CURP, sección, teléfono o responsable"></label>
+    <label for="inscritosFechaDesde"><span class="label">Registrado desde</span><input id="inscritosFechaDesde" name="fecha_desde" type="date" class="field"></label>
+    <label for="inscritosFechaHasta"><span class="label">Registrado hasta</span><input id="inscritosFechaHasta" name="fecha_hasta" type="date" class="field"></label>
+    <label for="inscritosDocumentos"><span class="label">Cantidad de PDF</span><select id="inscritosDocumentos" name="documentos" class="field"><option value="">Todos</option><option value="0">Sin documentos</option><option value="1">1 PDF</option><option value="2">2 PDF</option><option value="3">3 PDF</option><option value="4">4 PDF</option><option value="5">5 PDF</option><option value="6">6 PDF</option><option value="7">7 PDF</option></select></label>
     <button class="btn-primary" type="submit">Buscar</button><button id="limpiarBusquedaInscritos" class="btn-secondary" type="button">Limpiar</button>
    </form>
-   <div id="contenedorInscritos" class="inscripciones-scroll" role="region" tabindex="0" aria-label="Tabla de inscripciones; usa los encabezados para ordenar"><table class="w-full text-sm"><thead class="bg-guinda text-white"><tr><th scope="col" data-col="nombre"><button type="button" class="ordenar-columna">Nombre <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="curp_mascarada"><button type="button" class="ordenar-columna">CURP <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="distrito_numero"><button type="button" class="ordenar-columna">Distrito <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="seccion_electoral"><button type="button" class="ordenar-columna">Sección <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="referente"><button type="button" class="ordenar-columna">Referente <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="invitador_nombre"><button type="button" class="ordenar-columna">Invitador <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="creado_en" aria-sort="descending"><button type="button" class="ordenar-columna">Fecha <span aria-hidden="true">↓</span></button></th><th scope="col">Acciones</th></tr></thead><tbody id="tablaInscritos"></tbody></table></div>
+   <div id="contenedorInscritos" class="inscripciones-scroll" role="region" tabindex="0" aria-label="Tabla de inscripciones; usa los encabezados para ordenar"><table class="w-full text-sm"><thead class="bg-guinda text-white"><tr><th scope="col" data-col="nombre"><button type="button" class="ordenar-columna">Nombre <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="curp_mascarada"><button type="button" class="ordenar-columna">CURP <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="distrito_numero"><button type="button" class="ordenar-columna">Distrito <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="seccion_electoral"><button type="button" class="ordenar-columna">Sección <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="referente"><button type="button" class="ordenar-columna">Referente <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="invitador_nombre"><button type="button" class="ordenar-columna">Invitador <span aria-hidden="true">↕</span></button></th><th scope="col" data-col="creado_en" aria-sort="descending"><button type="button" class="ordenar-columna">Fecha <span aria-hidden="true">↓</span></button></th><th scope="col" data-col="documentos_count"><button type="button" class="ordenar-columna">PDF <span aria-hidden="true">↕</span></button></th><th scope="col">Acciones</th></tr></thead><tbody id="tablaInscritos"></tbody></table></div>
    <div class="flex flex-wrap items-center justify-between gap-3 mt-4"><p id="estadoInscritos" class="text-sm text-slate-600" role="status">Cargando registros…</p><div class="flex gap-2"><button id="inscritosAnterior" type="button" class="btn-secondary" disabled>Anterior</button><button id="inscritosSiguiente" type="button" class="btn-secondary" disabled>Siguiente</button></div></div>
   </div>
   </div>
@@ -340,7 +343,7 @@
    <div class="card"><h3 class="font-extrabold text-lg text-guinda">Reporte final · Layout Cot Refuerzo</h3><p class="text-sm text-slate-600 mt-1">Incluye únicamente registros activos con identificador de captura, también los nuevos. Contiene datos personales y bancarios: guarda la descarga en un lugar seguro.</p><div class="report-controls mt-4"><button id="exportarLayoutRefuerzo" type="button" class="btn-primary">Descargar reporte final</button></div></div>
   </section>
   <section id="panelFichas" class="hidden space-y-5" hidden aria-labelledby="tituloReporteFichas">
-   <div class="card" aria-labelledby="tituloReporteHDO"><h3 id="tituloReporteHDO" class="font-extrabold text-lg text-guinda">Reporte COTS HDO</h3><p class="text-sm text-slate-600 mt-1">Incluye únicamente registros activos con identificador de captura. Descarga cots_HDO.xlsx y una ficha curricular por persona, organizadas por distrito federal y sección electoral. Los nombres se presentan con mayúsculas y minúsculas; las coincidencias dudosas requieren revisión antes de descargar.</p><button id="consultarHDO" type="button" class="btn-primary mt-4">Consultar reporte HDO</button><div id="hdoResultado" class="hidden mt-4" hidden><p id="hdoResumen" class="text-sm" role="status"></p><div id="hdoRevision" class="mt-4"></div><button id="descargarHDO" type="button" class="btn-secondary mt-4">Descargar Excel y fichas en ZIP</button><p id="hdoEstado" class="text-sm text-slate-600 mt-2" role="status"></p></div></div>
+   <div class="card" aria-labelledby="tituloReporteHDO"><h3 id="tituloReporteHDO" class="font-extrabold text-lg text-guinda">Reporte COTS HDO</h3><p class="text-sm text-slate-600 mt-1">Incluye únicamente registros activos con identificador de captura. Descarga cots_HDO.xlsx y una ficha curricular por persona, organizadas por distrito federal y sección electoral. Los nombres se presentan con mayúsculas y minúsculas; las coincidencias dudosas requieren revisión antes de descargar.</p><button id="consultarHDO" type="button" class="btn-primary mt-4">Consultar reporte HDO</button><div id="hdoResultado" class="hidden mt-4" hidden><p id="hdoResumen" class="text-sm" role="status"></p><label id="hdoAutoLabel" class="hdo-auto-label mt-4" hidden><input id="hdoAutoUltimo" type="checkbox"> Preseleccionar el último registro de cada grupo (el segundo cuando hay dos)</label><p id="hdoAyuda" class="text-sm text-slate-600 mt-2" hidden>Revisa cada coincidencia. Puedes cambiar cualquier selección antes de descargar.</p><div id="hdoRevision" class="hdo-review-list mt-4" role="region" aria-label="Coincidencias del reporte HDO" tabindex="0"></div><button id="descargarHDO" type="button" class="btn-secondary mt-4">Descargar Excel y fichas en ZIP</button><p id="hdoEstado" class="text-sm text-slate-600 mt-2" role="status"></p></div></div>
    <div class="card"><h3 id="tituloReporteFichas" class="font-extrabold text-lg text-guinda">Reporte general de fichas curriculares con documentación</h3>
     <p id="fichasDescripcion" class="text-sm text-slate-600 mt-1">Selecciona el horario del corte según la última carga o actualización de PDF de cada registro. Si sus documentos cambian después de un corte, volverá a aparecer en el siguiente con sus archivos vigentes. El ZIP incluye LayoutCotRefuerzo.xlsx en la raíz y, por distrito y sección, una carpeta por registro con su ficha curricular y una subcarpeta de documentos. Los nombres se normalizan sin cambiar la ortografía capturada; las grafías parecidas se señalan en una hoja de revisión.</p>
     <form id="reporteFichasForm" class="report-fichas-form mt-4" aria-labelledby="tituloReporteFichas">
@@ -366,12 +369,29 @@
  </dialog>
  <dialog id="adminDocumentosDialog" class="admin-documentos-dialog" aria-labelledby="adminDocumentosTitulo">
   <div class="admin-documentos-header"><div><span class="confirm-kicker">Documentos privados</span><h1 id="adminDocumentosTitulo">Archivos adjuntos</h1><p id="adminDocumentosPersona"></p></div><button id="adminDocumentosCerrar" class="btn-secondary" type="button" autofocus>Cerrar</button></div>
-  <ul id="adminDocumentosLista" class="admin-documentos-lista"></ul>
+  <div class="admin-documentos-layout">
+   <section class="admin-documentos-lateral" aria-labelledby="adminDocumentosListaTitulo">
+    <h2 id="adminDocumentosListaTitulo">Documentos del registro</h2>
+    <p>Visualiza cada PDF y marca únicamente los que necesiten corrección.</p>
+    <ul id="adminDocumentosLista" class="admin-documentos-lista"></ul>
+   </section>
+   <section class="admin-documentos-visor" aria-labelledby="adminDocumentoPreviewTitulo">
+    <div class="admin-documentos-visor-barra"><h2 id="adminDocumentoPreviewTitulo">Vista previa</h2><a id="adminDocumentoAbrir" class="admin-documento-abrir" target="_blank" rel="noopener" hidden>Abrir en otra pestaña</a></div>
+    <p id="adminDocumentoPreviewVacio" class="admin-documento-preview-vacio">Selecciona un PDF para visualizarlo.</p>
+    <iframe id="adminDocumentoPreview" class="admin-documento-preview-frame" title="Vista previa del PDF seleccionado" referrerpolicy="no-referrer" hidden></iframe>
+   </section>
+  </div>
+  <div class="admin-documentos-revision">
+   <label for="adminDocumentosObservacion">Observación para los documentos marcados</label>
+   <p id="adminDocumentosAyuda">Se aplicará el mismo motivo a cada PDF marcado. Los demás archivos permanecerán disponibles.</p>
+   <textarea id="adminDocumentosObservacion" class="field" maxlength="1000" rows="2" aria-describedby="adminDocumentosAyuda"></textarea>
+   <div class="admin-documentos-revision-acciones"><p id="adminDocumentosSeleccion" role="status">Ningún documento marcado.</p><div class="admin-documentos-revision-botones"><button id="adminDocumentosRevocar" type="button" class="admin-documento-revocar" disabled>Revocar documentos marcados</button><button id="adminDocumentosAprobar" type="button" class="btn-primary" disabled>Aprobar y cerrar revisión</button></div></div>
+  </div>
  </dialog>
 </main>
 <div id="adminPrintFicha" aria-hidden="true"></div>
 <script defer src="/vendor/sweetalert2.min.js"></script>
 <script defer src="/js/rfc-input.js?v=20261127-2"></script>
-<script defer src="/js/app.js?v=20261204-presencia-revision"></script>
+<script defer src="/js/app.js?v=20261207-filtros-inscripciones"></script>
 <script defer src="/js/confirmacion.js?v=20261203-revision-humana"></script>
 </body></html>

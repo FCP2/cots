@@ -9,6 +9,7 @@ const fontRegular=require.resolve('@fontsource/noto-sans/files/noto-sans-latin-4
 const fontBold=require.resolve('@fontsource/noto-sans/files/noto-sans-latin-700-normal.woff');
 const clean=value=>String(value??'').normalize('NFC').replace(/\s+/gu,' ').trim();
 const key=value=>clean(value).normalize('NFD').replace(/\p{M}/gu,'').replace(/[^\p{L}\p{N}]+/gu,' ').trim().toLocaleUpperCase('es-MX');
+const seccionClave=value=>{const s=clean(value);return /^\d{1,4}$/.test(s)?String(Number(s)):s;};
 function title(value){
  return clean(value).toLocaleLowerCase('es-MX').replace(/(^|[\s.'’\-])\p{L}/gu,part=>part.toLocaleUpperCase('es-MX'));
 }
@@ -80,10 +81,16 @@ function preparar(rows,{deduplicarNombre=false}={}){
  }
  for(let i=0;i<chosen.length;i++)for(let j=i+1;j<chosen.length;j++){
   const a=chosen[i],b=chosen[j];
+  const seccionComun=Boolean(seccionClave(a.seccion_electoral))&&seccionClave(a.seccion_electoral)===seccionClave(b.seccion_electoral);
+  if(deduplicarNombre&&seccionComun&&
+     distancia(key(a.apellido_paterno),key(b.apellido_paterno),1)<=1&&
+     distancia(key(a.nombre_completo),key(b.nombre_completo))<=2){
+   candidates.push([i,j]);continue;
+  }
   if(key(`${a.rfc||''}${a.homoclave||''}`).length===13&&key(`${b.rfc||''}${b.homoclave||''}`).length===13&&key(a.rfc+a.homoclave)!==key(b.rfc+b.homoclave))continue;
   if(key(a.curp).length===18&&key(b.curp).length===18&&key(a.curp)!==key(b.curp))continue;
   const mismoTelefono=clean(a.telefono)&&clean(a.telefono)===clean(b.telefono);
-  const mismaSeccion=a.distrito_numero===b.distrito_numero&&a.seccion_electoral===b.seccion_electoral;
+  const mismaSeccion=a.distrito_numero===b.distrito_numero&&seccionComun;
   if(!mismoTelefono&&!mismaSeccion)continue;
   if(distancia(key(a.apellido_paterno),key(b.apellido_paterno),1)>1)continue;
   if(distancia(key(a.nombre_completo),key(b.nombre_completo))<=2)candidates.push([i,j]);
@@ -94,7 +101,9 @@ function preparar(rows,{deduplicarNombre=false}={}){
  for(const pair of candidates)for(const i of pair){const root=reviewRoot(i);if(!reviewBuckets.has(root))reviewBuckets.set(root,new Set());reviewBuckets.get(root).add(i);}
  const groups=[...reviewBuckets.values()].map(members=>{
   const ids=[...members].map(i=>String(chosen[i].id)).sort((a,b)=>BigInt(a)<BigInt(b)?-1:BigInt(a)>BigInt(b)?1:0);
-  return {id:ids.join('-'),registros:[...members].map(i=>({id:chosen[i].id,nombre:chosen[i].nombre_completo,fecha:chosen[i].creado_en,distrito:chosen[i].distrito_numero,seccion:chosen[i].seccion_electoral}))};
+  const registros=[...members].map(i=>({id:chosen[i].id,nombre:chosen[i].nombre_completo,fecha:chosen[i].creado_en,distrito:chosen[i].distrito_numero,seccion:chosen[i].seccion_electoral}));
+  registros.sort((a,b)=>BigInt(a.id)<BigInt(b.id)?-1:BigInt(a.id)>BigInt(b.id)?1:0);
+  return {id:ids.join('-'),registros};
  });
  return {items:chosen,duplicates,groups};
 }
@@ -114,7 +123,8 @@ const mmYY=value=>value?`${String(value).slice(5,7)}/${String(value).slice(0,4)}
 const photoDir=()=>process.env.PHOTO_STORAGE_DIR&&path.isAbsolute(process.env.PHOTO_STORAGE_DIR)?process.env.PHOTO_STORAGE_DIR:process.env.NODE_ENV==='production'?null:path.join(__dirname,'../private/fotos');
 async function fotoDisponible(r){
  const dir=photoDir();if(!dir||!/^[0-9a-f-]{36}\.(?:jpg|png|webp)$/.test(r.foto_archivo||''))return false;
- try{await sharp(path.join(dir,r.foto_archivo)).metadata();return true;}catch{return false;}
+ const archivo=path.join(dir,r.foto_archivo);
+ try{await fs.access(archivo);await sharp(archivo).metadata();return true;}catch{return false;}
 }
 async function photoBuffer(r){
  const dir=photoDir();

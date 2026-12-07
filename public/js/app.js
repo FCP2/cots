@@ -386,7 +386,7 @@ async function cargarAdmin(filtro=null,pagina=1){
   celda(tr,x.vence_en?new Date(x.vence_en).toLocaleDateString('es-MX',{timeZone:'America/Mexico_City'}):'—');
   const status=x.estado==='revocada'?'Revocada':x.estado==='agotada'?'Agotada':x.vence_en&&new Date(x.vence_en)<new Date()?'Vencida':'Activa';celda(tr,status);
   let actions=celda(tr,'');const group=document.createElement('div');group.className='invitation-actions';
-  group.append(botonAccion('Ver','view',()=>{clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritos').value='';cargarInscritos(x.id,x.invitador_nombre);}),
+  group.append(botonAccion('Ver','view',()=>{clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritosForm').reset();$('inscritosFechaHasta').setCustomValidity('');cargarInscritos(x.id,x.invitador_nombre);}),
    botonAccion('Editar','edit',()=>editarResponsable(x).catch(e=>aviso(e.message,true))));
   if(x.estado!=='revocada')group.append(botonAccion('Revocar','revoke',async()=>{
    if(!confirm('¿Revocar esta invitación? No se eliminarán registros existentes.'))return;
@@ -401,6 +401,8 @@ async function cargarAdmin(filtro=null,pagina=1){
 async function cargarInscritos(id=null,etiqueta='',pagina=1){
  const solicitud=++solicitudInscritos;
  const busqueda=$('buscarInscritos').value.trim();
+ const fechaDesde=$('inscritosFechaDesde').value,fechaHasta=$('inscritosFechaHasta').value,documentos=$('inscritosDocumentos').value;
+ const hayFiltros=Boolean(busqueda||fechaDesde||fechaHasta||documentos!=='');
  const anterior=$('inscritosAnterior'),siguiente=$('inscritosSiguiente');
  anterior.disabled=true;siguiente.disabled=true;
  $('estadoInscritos').textContent='Cargando registros…';
@@ -408,6 +410,9 @@ async function cargarInscritos(id=null,etiqueta='',pagina=1){
   const params=new URLSearchParams({pagina:String(pagina),orden:ordenInscritos.col,direccion:ordenInscritos.dir});
   if(id)params.set('invitacion_id',id);
   if(busqueda)params.set('buscar',busqueda);
+  if(fechaDesde)params.set('fecha_desde',fechaDesde);
+  if(fechaHasta)params.set('fecha_hasta',fechaHasta);
+  if(documentos!=='')params.set('documentos',documentos);
   const data=await api('/api/admin/inscripciones?'+params);
   if(solicitud!==solicitudInscritos)return;
   inscripciones=data.registros;paginaInscritos=data.pagina;totalPaginasInscritos=data.paginas;totalInscritos=data.total;
@@ -420,7 +425,7 @@ async function cargarInscritos(id=null,etiqueta='',pagina=1){
  finally{if(solicitud===solicitudInscritos){
   anterior.disabled=paginaInscritos<=1;siguiente.disabled=paginaInscritos>=totalPaginasInscritos;
   const desde=totalInscritos?(paginaInscritos-1)*20+1:0,hasta=Math.min(paginaInscritos*20,totalInscritos);
-  $('estadoInscritos').textContent=totalInscritos?`${desde}–${hasta} de ${totalInscritos} registros · Página ${paginaInscritos} de ${totalPaginasInscritos}`:busqueda?'No se encontraron registros para esta búsqueda.':'No hay registros para mostrar.';
+  $('estadoInscritos').textContent=totalInscritos?`${desde}–${hasta} de ${totalInscritos} registros · Página ${paginaInscritos} de ${totalPaginasInscritos}`:hayFiltros?'No se encontraron registros con estos filtros.':'No hay registros para mostrar.';
  }}
 }
 function renderMetricas(){
@@ -538,6 +543,21 @@ $('exportarLayoutRefuerzo').addEventListener('click',async()=>{
 });
 let filtroFichas=null,revisionFichas=[],ultimoCorteCargado=false;
 let filtroHDO=null,revisionHDO=[];
+$('hdoAutoUltimo').addEventListener('change',event=>{
+ const box=$('hdoRevision');
+ for(const group of revisionHDO){
+  const select=box.querySelector(`select[data-group="${group.id}"]`);
+  if(!select)continue;
+  if(event.target.checked){
+   if(select.value||!group.registros.length)continue;
+   select.value=String(group.registros.at(-1).id);
+   select.dataset.auto=select.value;
+  }else{
+   if(select.value===select.dataset.auto)select.value='';
+   delete select.dataset.auto;
+  }
+ }
+});
 $('consultarHDO').addEventListener('click',async()=>{
  const button=$('consultarHDO');if(button.disabled)return;
  botonCargando(button,true,'Consultando...');
@@ -546,6 +566,9 @@ $('consultarHDO').addEventListener('click',async()=>{
   if(!Array.isArray(data.duplicados)||!Array.isArray(data.revision)||typeof data.firma!=='string'||!/^\d+$/.test(data.hasta_id))throw Error('La consulta HDO llegó incompleta.');
   filtroHDO={firma:data.firma,hasta_id:data.hasta_id};revisionHDO=data.revision;
   $('hdoResumen').textContent=`${data.fichas} fichas · ${data.duplicados.reduce((n,g)=>n+g.omitidos_ids.length,0)} duplicados comprobados omitidos · ${data.revision.length} grupos para revisar · ${data.fotos_no_disponibles} fotografías no disponibles.`;
+  $('hdoAutoUltimo').checked=false;
+  $('hdoAutoLabel').hidden=data.revision.length===0;
+  $('hdoAyuda').hidden=data.revision.length===0;
   const box=$('hdoRevision');box.replaceChildren();
   for(const group of data.revision){
    const card=document.createElement('div');card.className='fichas-review';
@@ -557,6 +580,7 @@ $('consultarHDO').addEventListener('click',async()=>{
    select.add(new Option('Selecciona una decisión',''));
    select.add(new Option('Personas distintas: conservar todas','todos'));
    group.registros.forEach(r=>select.add(new Option(`Misma persona: conservar #${r.id} ${r.nombre}`,String(r.id))));
+   select.addEventListener('change',()=>{delete select.dataset.auto;});
    label.append(title,select);card.append(detail,label);box.append(card);
   }
   $('descargarHDO').disabled=data.fichas===0||data.fotos_no_disponibles>0;
@@ -741,6 +765,12 @@ $('adminFichaCerrar').addEventListener('click',()=>{$('adminFichaDialog').close(
 $('adminFichaDialog').addEventListener('cancel',()=>terminarRevisionEnVivo());
 $('adminDocumentosCerrar').addEventListener('click',()=>{$('adminDocumentosDialog').close();terminarRevisionEnVivo();});
 $('adminDocumentosDialog').addEventListener('cancel',()=>terminarRevisionEnVivo());
+$('adminDocumentosDialog').addEventListener('close',()=>{
+ const frame=$('adminDocumentoPreview');frame.removeAttribute('src');frame.hidden=true;delete frame.dataset.tipo;
+ $('adminDocumentoAbrir').hidden=true;$('adminDocumentoPreviewTitulo').textContent='Vista previa';
+ $('adminDocumentoPreviewVacio').textContent='Selecciona un PDF para visualizarlo.';
+ $('adminDocumentoPreviewVacio').hidden=false;
+});
 $('adminFichaImprimir').addEventListener('click',()=>{
  const printArea=$('adminPrintFicha');if(!printArea.firstElementChild)return;
  const tituloAnterior=document.title;
@@ -755,6 +785,27 @@ $('adminFichaImprimir').addEventListener('click',()=>{
  try{window.print();}catch(e){restaurarTitulo();aviso('No fue posible abrir la impresión.',true);}
 });
 const nombresDocumentos={ine_frente:'INE · parte frontal al 200%',ine_reverso:'INE · parte trasera al 200%',acta_nacimiento:'Acta de nacimiento',comprobante_domicilio:'Comprobante de domicilio',estado_cuenta:'Carátula del estado de cuenta',constancia_fiscal:'Constancia de situación fiscal',curp_actualizada:'CURP actualizada'};
+let documentosAdminActual=null;
+function actualizarDocumentosMarcados(){
+ const marcados=[...$('adminDocumentosLista').querySelectorAll('input[data-documento-malo]:checked')];
+ $('adminDocumentosRevocar').disabled=marcados.length===0;
+ const aprobar=$('adminDocumentosAprobar');
+ aprobar.hidden=Boolean(documentosAdminActual?.x.revisado);
+ aprobar.disabled=marcados.length>0||!$('adminDocumentosLista').querySelector('input[data-documento-malo]');
+ $('adminDocumentosSeleccion').textContent=marcados.length?`${marcados.length} documento${marcados.length===1?'':'s'} marcado${marcados.length===1?'':'s'} para revocar.`:'Ningún documento marcado.';
+}
+function mostrarDocumentoEnVisor(x,tipo,etiqueta){
+ const frame=$('adminDocumentoPreview');
+ if(frame.dataset.tipo===tipo)return;
+ const url=`/api/admin/inscripciones/${x.id}/documentos/${tipo}`;
+ frame.dataset.tipo=tipo;frame.title=`Vista previa: ${etiqueta}`;frame.src=url;frame.hidden=false;
+ $('adminDocumentoPreviewTitulo').textContent=etiqueta;
+ $('adminDocumentoPreviewVacio').hidden=true;
+ const abrir=$('adminDocumentoAbrir');abrir.href=url;abrir.hidden=false;
+ abrir.setAttribute('aria-label',`Abrir ${etiqueta} de ${nombre(x)} en otra pestaña`);
+ for(const boton of $('adminDocumentosLista').querySelectorAll('[data-ver-documento]'))
+  boton.setAttribute('aria-pressed',String(boton.dataset.verDocumento===tipo));
+}
 async function verDocumentosAdmin(x,button){
  if(documentosAdminCargando)return;
  documentosAdminCargando=true;button.disabled=true;button.setAttribute('aria-busy','true');
@@ -764,6 +815,7 @@ async function verDocumentosAdmin(x,button){
   const lista=$('adminDocumentosLista');lista.replaceChildren();
   const porTipo=new Map(documentos.map(doc=>[doc.tipo,doc]));
   const tiposRevocados=new Set(revocados||[]);
+  let primerDocumento=null;
   for(const [tipo,etiqueta] of Object.entries(nombresDocumentos)){
    const doc=porTipo.get(tipo);
    const item=document.createElement('li');item.className='admin-documento-item';
@@ -774,6 +826,7 @@ async function verDocumentosAdmin(x,button){
    if(!doc)detalle.className='admin-documento-pendiente';
    datos.append(titulo,detalle);
    const acciones=document.createElement('div');acciones.className='admin-documento-acciones';
+   let marca=null;
    const reemplazar=document.createElement('button');reemplazar.type='button';reemplazar.className='admin-documento-reemplazar';
    reemplazar.textContent=doc?'Reemplazar PDF':'Adjuntar PDF';
    reemplazar.setAttribute('aria-label',`${doc?'Reemplazar':'Adjuntar'} ${etiqueta} de ${nombre(x)}`);
@@ -781,18 +834,25 @@ async function verDocumentosAdmin(x,button){
    reemplazar.addEventListener('click',()=>archivo.click());
    archivo.addEventListener('change',()=>{const pdf=archivo.files?.[0];archivo.value='';if(pdf)reemplazarDocumentoAdmin(x,{tipo},pdf,button,Boolean(doc));});
    if(doc){
-    const abrir=document.createElement('a');abrir.href=`/api/admin/inscripciones/${x.id}/documentos/${tipo}`;
-    abrir.target='_blank';abrir.rel='noopener';abrir.className='admin-documento-abrir';abrir.textContent='Abrir PDF';
-    abrir.setAttribute('aria-label',`Abrir PDF de ${etiqueta} de ${nombre(x)}`);
-    const revocar=document.createElement('button');revocar.type='button';revocar.className='admin-documento-revocar';
-    revocar.textContent='Revocar PDF';revocar.setAttribute('aria-label',`Revocar ${etiqueta} de ${nombre(x)}`);
-    revocar.addEventListener('click',()=>revocarDocumentoAdmin(x,doc,button));
-    acciones.append(abrir,reemplazar,revocar,archivo);
+    if(!primerDocumento)primerDocumento={tipo,etiqueta};
+    const ver=document.createElement('button');ver.type='button';ver.className='admin-documento-abrir';
+    ver.textContent='Ver PDF';ver.dataset.verDocumento=tipo;ver.setAttribute('aria-pressed','false');
+    ver.setAttribute('aria-label',`Ver ${etiqueta} de ${nombre(x)}`);
+    ver.addEventListener('click',()=>mostrarDocumentoEnVisor(x,tipo,etiqueta));
+    acciones.append(ver,reemplazar,archivo);
+    marca=document.createElement('label');marca.className='admin-documento-marca';marca.htmlFor=`adminDocumentoMalo_${tipo}`;
+    const check=document.createElement('input');check.type='checkbox';check.id=marca.htmlFor;check.dataset.documentoMalo=tipo;
+    check.addEventListener('change',actualizarDocumentosMarcados);
+    const texto=document.createElement('span');texto.textContent='Marcar como incorrecto';marca.append(check,texto);
    }else acciones.append(reemplazar,archivo);
-   item.append(datos,acciones);lista.append(item);
+   item.append(datos,acciones);if(marca)item.append(marca);lista.append(item);
   }
+  documentosAdminActual={x,button};
+  $('adminDocumentosObservacion').value='';actualizarDocumentosMarcados();
   $('adminDocumentosPersona').textContent=nombre(x);
   $('adminDocumentosDialog').showModal();
+  if(primerDocumento)mostrarDocumentoEnVisor(x,primerDocumento.tipo,primerDocumento.etiqueta);
+  else{$('adminDocumentoPreviewTitulo').textContent='Vista previa';$('adminDocumentoPreviewVacio').textContent='Este registro no tiene PDF adjuntos.';}
   iniciarRevisionEnVivo(x.id);
  }catch(e){terminarRevisionEnVivo(x.id);aviso(e.message,true);}
  finally{spinner.remove();button.disabled=false;button.removeAttribute('aria-busy');documentosAdminCargando=false;}
@@ -815,32 +875,41 @@ async function reemplazarDocumentoAdmin(x,doc,pdf,button,existe){
   }});
  if(!decision.isConfirmed){dialog.showModal();return;}
  await cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos);
- await verDocumentosAdmin(x,button);
+ await verDocumentosAdmin(inscripciones.find(registro=>String(registro.id)===String(x.id))||{...x,revisado:false},button);
  if(dialog.open)$('adminDocumentosPersona').textContent=`${nombre(x)} · ${decision.value.agregado?'PDF adjuntado':'PDF reemplazado'}${existe&&!decision.value.archivo_anterior_eliminado?' · archivo anterior pendiente de limpieza':''}`;
 }
-async function revocarDocumentoAdmin(x,doc,button){
- const dialog=$('adminDocumentosDialog'),etiqueta=nombresDocumentos[doc.tipo];
- dialog.close();
+async function revocarDocumentosMarcados(){
+ const actual=documentosAdminActual;if(!actual)return;
+ const {x,button}=actual;
+ const tipos=[...$('adminDocumentosLista').querySelectorAll('input[data-documento-malo]:checked')].map(check=>check.dataset.documentoMalo);
+ if(!tipos.length)return;
+ const observacion=$('adminDocumentosObservacion').value.trim();
+ if(observacion.length<5){
+  const campo=$('adminDocumentosObservacion');campo.setCustomValidity('Escribe una observación de al menos 5 caracteres.');
+  campo.reportValidity();campo.focus();return;
+ }
+ const dialog=$('adminDocumentosDialog');dialog.close();
  const decision=await Swal.fire({...estiloDialogo,icon:'warning',iconColor:'#BC955C',
-  title:'Revocar documento',
-  text:`Se quitará ${etiqueta} de ${nombre(x)}. El archivo dejará de estar disponible y la persona podrá subir uno corregido.${x.revisado?' El registro se reabrirá para edición.':''}`,
-  input:'textarea',inputLabel:'Observaciones · motivo de revocación',
-  inputPlaceholder:'Explica qué debe corregirse en este documento…',
-  inputAttributes:{maxlength:'1000',rows:'4',required:'required','aria-required':'true'},
-  customClass:{...estiloDialogo.customClass,input:'cots-dialog-textarea'},
-  confirmButtonText:'Sí, revocar PDF',showLoaderOnConfirm:true,
+  title:`Revocar ${tipos.length} documento${tipos.length===1?'':'s'}`,
+  text:`Se quitarán los PDF marcados de ${nombre(x)} y se registrará la misma observación en cada uno. Los demás documentos no cambiarán.${x.revisado?' El registro se reabrirá para correcciones.':''}`,
+  confirmButtonText:'Sí, revocar los marcados',showLoaderOnConfirm:true,
   preConfirm:async()=>{
-   const observacion=Swal.getInput()?.value.trim()||'';
-   if(observacion.length<5){Swal.showValidationMessage('Escribe una observación de al menos 5 caracteres.');return false;}
-   try{return await api(`/api/admin/inscripciones/${x.id}/documentos/${doc.tipo}`,{method:'DELETE',body:JSON.stringify({observacion})});}
+   try{return await api(`/api/admin/inscripciones/${x.id}/documentos`,{method:'DELETE',body:JSON.stringify({tipos,observacion})});}
    catch(error){Swal.showValidationMessage(error.message);return false;}
   }});
  if(!decision.isConfirmed){dialog.showModal();return;}
  await cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos);
- await verDocumentosAdmin(x,button);
- const resultado=decision.value;
- if(dialog.open)$('adminDocumentosPersona').textContent=`${nombre(x)} · PDF revocado${resultado.archivo_eliminado?'':' · archivo físico pendiente de limpieza'}`;
+ await verDocumentosAdmin(inscripciones.find(registro=>String(registro.id)===String(x.id))||{...x,revisado:false},button);
+ if(dialog.open)$('adminDocumentosPersona').textContent=`${nombre(x)} · ${tipos.length} PDF revocado${tipos.length===1?'':'s'}${decision.value.archivos_pendientes?' · archivos físicos pendientes de limpieza':''}`;
 }
+$('adminDocumentosObservacion').addEventListener('input',e=>e.currentTarget.setCustomValidity(''));
+$('adminDocumentosRevocar').addEventListener('click',()=>revocarDocumentosMarcados().catch(e=>aviso(e.message,true)));
+$('adminDocumentosAprobar').addEventListener('click',async()=>{
+ const actual=documentosAdminActual;if(!actual||actual.x.revisado||$('adminDocumentosAprobar').disabled)return;
+ const dialog=$('adminDocumentosDialog');dialog.close();
+ const aprobado=await cambiarRevision(actual.x,actual.button);
+ if(!aprobado)dialog.showModal();
+});
 function botonAdjuntos(x){
  const button=document.createElement('button');button.type='button';button.className='registro-adjuntos';
  button.setAttribute('aria-label',`Gestionar documentos de ${nombre(x)} · ${x.documentos_count} PDF adjuntos`);
@@ -858,13 +927,14 @@ async function cambiarRevision(x,button){
   title:aprobar?'Aprobar revisión del registro':'Reabrir registro para correcciones',
   text:aprobar?`Confirma que revisaste la ficha y los PDF de ${nombre(x)}. Al aprobar, la persona ya no podrá modificar este registro y entrará en el corte final por fecha de aprobación.`:`Al reabrir el registro de ${nombre(x)}, la persona podrá actualizar sus datos y documentos. Saldrá de los cortes finales pendientes hasta que lo apruebes otra vez.`,
   icon:aprobar?'question':'warning',iconColor:'#BC955C',confirmButtonText:aprobar?'Aprobar y cerrar':'Reabrir registro'});
- if(!decision.isConfirmed)return;
+ if(!decision.isConfirmed)return false;
  botonCargando(button,true,'Guardando...');
  try{
   await api(`/api/admin/inscripciones/${x.id}/revision`,{method:'PATCH',body:JSON.stringify({revisado:aprobar})});
   await cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,paginaInscritos);
   aviso(aprobar?'Registro aprobado y cerrado para edición.':'Registro reabierto para correcciones.');
- }catch(e){aviso(e.message,true);}finally{if(button.isConnected)botonCargando(button,false);}
+  return true;
+ }catch(e){aviso(e.message,true);return false;}finally{if(button.isConnected)botonCargando(button,false);}
 }
 function renderInscritos(){
  const {col,dir}=ordenInscritos;
@@ -890,7 +960,8 @@ function renderInscritos(){
    const enVivo=document.createElement('div');enVivo.className='registro-presencia';enVivo.dataset.presenciaRegistro=String(x.id);persona.append(enVivo);
    celda(tr,x.curp_mascarada);celda(tr,String(x.distrito_numero).padStart(2,'0'));
    celda(tr,x.seccion_electoral);celda(tr,nombre(x,'referente_'));celda(tr,x.invitador_nombre);
-   celda(tr,new Date(x.creado_en).toLocaleString('es-MX'));
+   celda(tr,new Date(x.creado_en).toLocaleString('es-MX',{timeZone:'America/Mexico_City'}));
+   celda(tr,String(x.documentos_count));
    const acciones=celda(tr,'');const ver=botonAccion('Ver','view',e=>verFichaAdmin(x,e.currentTarget));
    ver.setAttribute('aria-label',`Ver ficha curricular de ${nombre(x)}`);
    const eliminar=botonAccion('Eliminar','delete',()=>eliminarInscripcion(x).catch(e=>aviso(e.message,true)));
@@ -906,7 +977,7 @@ function renderInscritos(){
     revision.addEventListener('click',()=>cambiarRevision(x,revision));grupo.append(revision);
    }
    grupo.append(eliminar);acciones.append(grupo);body.append(tr);}
- if(!inscripciones.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.className='p-4 text-center text-slate-500';td.textContent=$('buscarInscritos').value.trim()?'No se encontraron registros con esta búsqueda.':'No hay inscripciones para mostrar.';tr.append(td);body.append(tr);}
+ if(!inscripciones.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=9;td.className='p-4 text-center text-slate-500';td.textContent=$('buscarInscritos').value.trim()||$('inscritosFechaDesde').value||$('inscritosFechaHasta').value||$('inscritosDocumentos').value!==''?'No se encontraron registros con estos filtros.':'No hay inscripciones para mostrar.';tr.append(td);body.append(tr);}
  document.querySelectorAll('#contenedorInscritos th[data-col]').forEach(th=>{
   const active=th.dataset.col===col;
   if(active)th.setAttribute('aria-sort',dir==='asc'?'ascending':'descending');else th.removeAttribute('aria-sort');
@@ -916,16 +987,20 @@ function renderInscritos(){
  contenedor.scrollTop=0;contenedor.scrollLeft=0;
  renderPresencia();
 }
-document.querySelectorAll('#contenedorInscritos th[data-col] button').forEach(button=>button.addEventListener('click',()=>{
+document.querySelectorAll('#contenedorInscritos th[data-col] button').forEach(button=>{button.setAttribute('aria-description','Ordenable');button.addEventListener('click',()=>{
  const col=button.closest('th').dataset.col;
- ordenInscritos={col,dir:ordenInscritos.col===col&&ordenInscritos.dir==='asc'?'desc':'asc'};
+ ordenInscritos={col,dir:ordenInscritos.col===col?(ordenInscritos.dir==='asc'?'desc':'asc'):(col==='documentos_count'?'desc':'asc')};
  cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1);
-}));
-$('verTodas').addEventListener('click',()=>{clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritos').value='';cargarInscritos();});
+});});
+$('verTodas').addEventListener('click',()=>{clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritosForm').reset();$('inscritosFechaHasta').setCustomValidity('');cargarInscritos();});
 $('buscarInscritosForm').addEventListener('submit',event=>{
  event.preventDefault();clearTimeout(temporizadorBusquedaInscritos);
+ const hasta=$('inscritosFechaHasta'),desde=$('inscritosFechaDesde').value;
+ hasta.setCustomValidity(desde&&hasta.value&&desde>hasta.value?'La fecha final debe ser igual o posterior a la inicial.':'');
+ if(!event.currentTarget.reportValidity())return;
  cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true));
 });
+for(const id of ['inscritosFechaDesde','inscritosFechaHasta'])$(id).addEventListener('input',()=>$('inscritosFechaHasta').setCustomValidity(''));
 $('buscarInscritos').addEventListener('input',()=>{
  clearTimeout(temporizadorBusquedaInscritos);++solicitudInscritos;
  $('inscritosAnterior').disabled=true;$('inscritosSiguiente').disabled=true;
@@ -933,7 +1008,7 @@ $('buscarInscritos').addEventListener('input',()=>{
  temporizadorBusquedaInscritos=setTimeout(()=>cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true)),350);
 });
 $('limpiarBusquedaInscritos').addEventListener('click',()=>{
- clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritos').value='';
+ clearTimeout(temporizadorBusquedaInscritos);$('buscarInscritosForm').reset();$('inscritosFechaHasta').setCustomValidity('');
  cargarInscritos(filtroInscritos.id,filtroInscritos.etiqueta,1).catch(err=>aviso(err.message,true));
  $('buscarInscritos').focus();
 });
