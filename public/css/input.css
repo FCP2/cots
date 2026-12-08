@@ -345,6 +345,12 @@ body:has(#loginVista:not(.hidden)) > header {
 #confirmacionVista #confirmExperienciaFields.is-disabled { opacity:.48; }
 #confirmacionVista .confirm-remove { color:#8a263c; font-size:.8rem; font-weight:700; text-decoration:underline; }
 #confirmacionVista .confirm-muted { color:#675d59; font-weight:500; }
+#confirmacionVista .confirm-documentos-ayuda { margin:.7rem 0 1.2rem; padding:1rem 1.15rem; border:1px solid #ddc9a3; border-left:4px solid var(--confirm-gold); border-radius:.65rem; background:#fffdfa; color:#342b2c; font-size:.86rem; line-height:1.55; }
+#confirmacionVista .confirm-documentos-ayuda > strong { display:block; margin-bottom:.35rem; color:#4e1223; font-size:.94rem; }
+#confirmacionVista .confirm-documentos-ayuda p { margin:.35rem 0; color:#4f4545; font-size:inherit; }
+#confirmacionVista .confirm-documentos-ayuda ul { margin:.65rem 0; padding-inline-start:1.3rem; list-style:disc; }
+#confirmacionVista .confirm-documentos-ayuda li + li { margin-top:.4rem; }
+#confirmacionVista .confirm-documentos-ayuda li strong { color:#4e1223; }
 #confirmacionVista .confirm-photo-label { color:#4e1223; font-size:.94rem; font-weight:800; line-height:1.5; }
 #confirmacionVista .confirm-photo-help { margin:.35rem 0 .7rem; color:#675d59; font-size:.8rem; line-height:1.5; }
 #confirmacionVista [data-documento-status] { display:block; min-height:1.2rem; margin-top:.35rem; font-size:.78rem; }
