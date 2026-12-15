@@ -55,11 +55,12 @@ test('reporte desde la tabla incluye registros activos sin PDF y respeta los fil
  }]};};
  try{
   let data,headers,error;
-  await route({query:{vista:'tabla',documentos:'0',fecha_desde:'2026-12-03',fecha_hasta:'2026-12-07',buscar:'María',invitacion_id:'4'}},
+  await route({query:{vista:'tabla',documentos:'0',fecha_desde:'2026-12-03',fecha_hasta:'2026-12-07',buscar:'María',invitacion_id:'4',tipo_documento:'constancia_fiscal',estado_documento:'faltante'}},
    {set(value){headers=value;return this;},send(value){data=value;return this;}},e=>{error=e;});
   assert.ifError(error);
-  assert.deepEqual(calls[0].params,['4','2026-12-03','2026-12-07',['maria'],0]);
-  assert.match(calls[0].sql,/HAVING count\(doc\.tipo\)=\$5::int/);
+  assert.deepEqual(calls[0].params,['4','2026-12-03','2026-12-07',['maria'],'constancia_fiscal',0]);
+  assert.match(calls[0].sql,/HAVING count\(doc\.tipo\)=\$6::int/);
+  assert.match(calls[0].sql,/NOT EXISTS \(SELECT 1 FROM documentos_inscripcion filtro_doc WHERE filtro_doc\.inscripcion_id=s\.id AND filtro_doc\.tipo=\$5\)/);
   assert.match(calls[0].sql,/s\.eliminado_en IS NULL/);
   assert.doesNotMatch(calls[0].sql,/s\.version_captura IS NOT NULL/);
   assert.match(calls[0].sql,/AT TIME ZONE 'America\/Mexico_City'/);
@@ -70,6 +71,8 @@ test('reporte desde la tabla incluye registros activos sin PDF y respeta los fil
   assert.equal(book.getWorksheet('Resumen').getCell('B3').value,0);
   let status;
   await route({query:{vista:'tabla',documentos:'8'}},{status(value){status=value;return this;},json(){return this;}},e=>{error=e;});
+  assert.equal(status,400);
+  await route({query:{vista:'tabla',documentos:'0',tipo_documento:'otro',estado_documento:'faltante'}},{status(value){status=value;return this;},json(){return this;}},e=>{error=e;});
   assert.equal(status,400);
  }finally{pool.query=original;}
 });

@@ -60,6 +60,30 @@ test('filtra fechas locales y cantidad de PDF antes de paginar; ordena el total 
  }finally{pool.query=original;}
 });
 
+test('filtra documentos faltantes o adjuntos en todas las páginas sin alterar el conteo de PDF',async()=>{
+ const original=pool.query,calls=[];
+ pool.query=async(sql,params)=>{
+  calls.push({sql,params});
+  return sql.startsWith('SELECT count(*)::int AS total')?{rows:[{total:23}]}:{rows:[{id:14,documentos_count:6}]};
+ };
+ try{
+  const {body}=await consultar({documentos:'6',tipo_documento:'constancia_fiscal',estado_documento:'faltante',pagina:'2'});
+  assert.equal(body.total,23);assert.equal(body.pagina,2);
+  assert.deepEqual(calls[0].params,[null,6,'constancia_fiscal']);
+  assert.deepEqual(calls[1].params,[null,20,6,'constancia_fiscal']);
+  for(const call of calls){
+   assert.match(call.sql,/docs\.documentos_count=\$\d+/);
+   assert.match(call.sql,/NOT EXISTS \(SELECT 1 FROM documentos_inscripcion filtro_doc WHERE filtro_doc\.inscripcion_id=s\.id AND filtro_doc\.tipo=\$\d+\)/);
+  }
+  calls.length=0;
+  await consultar({tipo_documento:'ine_frente',estado_documento:'adjunto'});
+  assert.match(calls[0].sql,/AND EXISTS \(SELECT 1 FROM documentos_inscripcion filtro_doc/);
+  assert.equal((await consultar({tipo_documento:'constancia_fiscal'})).code,400);
+  assert.equal((await consultar({estado_documento:'faltante'})).code,400);
+  assert.equal((await consultar({tipo_documento:'otro',estado_documento:'faltante'})).code,400);
+ }finally{pool.query=original;}
+});
+
 test('inscripciones limita la página solicitada y rechaza orden no permitido',async()=>{
  const original=pool.query;
  pool.query=async sql=>sql.startsWith('SELECT count(*)::int AS total')?{rows:[{total:21}]}:{rows:[]};

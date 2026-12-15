@@ -219,13 +219,18 @@ router.delete('/invitaciones/:id',async(req,res,next)=>{
 });
 router.get('/inscripciones',async(req,res,next)=>{
  try{
-  const {invitacion_id:id,pagina:paginaParam='1',orden='creado_en',direccion='desc',buscar='',fecha_desde='',fecha_hasta='',documentos=''}=req.query;
+  const {invitacion_id:id,pagina:paginaParam='1',orden='creado_en',direccion='desc',buscar='',fecha_desde='',fecha_hasta='',documentos='',tipo_documento='',estado_documento=''}=req.query;
   if(id!==undefined&&!/^\d+$/.test(String(id)))return res.status(400).json({error:'Filtro de invitación inválido'});
   if(!/^[1-9]\d{0,8}$/.test(String(paginaParam)))return res.status(400).json({error:'Página inválida'});
   if(typeof buscar!=='string'||buscar.length>100)return res.status(400).json({error:'La búsqueda debe tener como máximo 100 caracteres.'});
   const fechaValida=valor=>valor===''||(typeof valor==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(valor)&&!Number.isNaN(Date.parse(`${valor}T00:00:00Z`))&&new Date(`${valor}T00:00:00Z`).toISOString().slice(0,10)===valor);
   if(!fechaValida(fecha_desde)||!fechaValida(fecha_hasta)||fecha_desde&&fecha_hasta&&fecha_desde>fecha_hasta)return res.status(400).json({error:'Rango de fechas inválido'});
   if(typeof documentos!=='string'||documentos!==''&&!/^[0-7]$/.test(documentos))return res.status(400).json({error:'Cantidad de documentos inválida'});
+  if(typeof tipo_documento!=='string'||typeof estado_documento!=='string'||
+   (tipo_documento!==''&&!TIPOS_DOCUMENTO.has(tipo_documento))||
+   (tipo_documento===''&&estado_documento!=='')||
+   (tipo_documento!==''&&!['faltante','adjunto'].includes(estado_documento)))
+   return res.status(400).json({error:'Filtro de documento inválido'});
   const columnas={nombre:"concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno)",curp_mascarada:'s.curp',distrito_numero:'s.distrito_numero',seccion_electoral:'s.seccion_electoral',referente:"concat_ws(' ',s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno)",invitador_nombre:'i.invitador_nombre',creado_en:'s.creado_en',documentos_count:'docs.documentos_count'};
   if(typeof orden!=='string'||typeof direccion!=='string'||!Object.hasOwn(columnas,orden)||!['asc','desc'].includes(direccion))return res.status(400).json({error:'Orden inválido'});
   const filtro=id||null;
@@ -237,6 +242,10 @@ router.get('/inscripciones',async(req,res,next)=>{
    if(fecha_desde){params.push(fecha_desde);partes.push(`s.creado_en >= ($${params.length}::date::timestamp AT TIME ZONE 'America/Mexico_City')`);}
    if(fecha_hasta){params.push(fecha_hasta);partes.push(`s.creado_en < (($${params.length}::date + 1)::timestamp AT TIME ZONE 'America/Mexico_City')`);}
    if(documentos!==''){params.push(Number(documentos));partes.push(`docs.documentos_count=$${params.length}`);}
+   if(tipo_documento){
+    params.push(tipo_documento);
+    partes.push(`${estado_documento==='faltante'?'NOT ':''}EXISTS (SELECT 1 FROM documentos_inscripcion filtro_doc WHERE filtro_doc.inscripcion_id=s.id AND filtro_doc.tipo=$${params.length})`);
+   }
    return partes.join(' AND ');
   };
   const contarParams=[filtro],contarWhere=condiciones(contarParams);
@@ -536,7 +545,7 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
  try{
   const query=req.query||{},tabla=query.vista==='tabla';
   if(query.vista!==undefined&&!tabla)return res.status(400).json({error:'Vista de reporte inválida.'});
-  const {documentos='',fecha_desde='',fecha_hasta='',buscar='',invitacion_id}=query;
+  const {documentos='',fecha_desde='',fecha_hasta='',buscar='',invitacion_id,tipo_documento='',estado_documento=''}=query;
   const params=[],filtros=[];
   if(tabla){
    const fechaValida=valor=>valor===''||(typeof valor==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(valor)&&!Number.isNaN(Date.parse(`${valor}T00:00:00Z`))&&new Date(`${valor}T00:00:00Z`).toISOString().slice(0,10)===valor);
@@ -544,6 +553,11 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
    if(!fechaValida(fecha_desde)||!fechaValida(fecha_hasta)||(fecha_desde&&fecha_hasta&&fecha_desde>fecha_hasta))return res.status(400).json({error:'Rango de fechas inválido.'});
    if(typeof buscar!=='string'||buscar.length>100)return res.status(400).json({error:'Búsqueda inválida.'});
    if(invitacion_id!==undefined&&(typeof invitacion_id!=='string'||!/^\d+$/.test(invitacion_id)))return res.status(400).json({error:'Invitación inválida.'});
+   if(typeof tipo_documento!=='string'||typeof estado_documento!=='string'||
+    (tipo_documento!==''&&!TIPOS_DOCUMENTO.has(tipo_documento))||
+    (tipo_documento===''&&estado_documento!=='')||
+    (tipo_documento!==''&&!['faltante','adjunto'].includes(estado_documento)))
+    return res.status(400).json({error:'Filtro de documento inválido.'});
    if(invitacion_id!==undefined){params.push(invitacion_id);filtros.push(`s.invitacion_id=$${params.length}`);}
    if(fecha_desde){params.push(fecha_desde);filtros.push(`s.creado_en >= ($${params.length}::date::timestamp AT TIME ZONE 'America/Mexico_City')`);}
    if(fecha_hasta){params.push(fecha_hasta);filtros.push(`s.creado_en < (($${params.length}::date + 1)::timestamp AT TIME ZONE 'America/Mexico_City')`);}
@@ -551,6 +565,10 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
    if(terminos.length){
     const texto=`translate(lower(concat_ws(' ',s.id::text,s.nombre,s.apellido_paterno,s.apellido_materno,s.curp,s.telefono,s.correo_electronico,s.seccion_electoral,s.referente_nombre,s.referente_apellido_paterno,s.referente_apellido_materno,i.invitador_nombre)), 'áéíóúüñ', 'aeiouun')`;
     params.push(terminos);filtros.push(`NOT EXISTS (SELECT 1 FROM unnest($${params.length}::text[]) AS tokens(termino) WHERE position(termino in ${texto})=0)`);
+   }
+   if(tipo_documento){
+    params.push(tipo_documento);
+    filtros.push(`${estado_documento==='faltante'?'NOT ':''}EXISTS (SELECT 1 FROM documentos_inscripcion filtro_doc WHERE filtro_doc.inscripcion_id=s.id AND filtro_doc.tipo=$${params.length})`);
    }
    params.push(Number(documentos));
   }
@@ -642,7 +660,8 @@ router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
    ['Con PDF revocado pendiente de reposición',revocadosPendientes],
    ['Con PDF cargado o reemplazado por administración',reemplazados],
    ...DOCUMENTOS_REPORTE.map(([tipo,nombre])=>[`Falta: ${nombre}`,faltantesPorTipo[tipo]]),
-   ...(tabla?[['Cantidad de PDF seleccionada',Number(documentos)],['Fecha desde',fecha_desde||'Sin límite'],['Fecha hasta',fecha_hasta||'Sin límite'],['Búsqueda',buscar||'Sin filtro']]:[])
+   ...(tabla?[['Cantidad de PDF seleccionada',Number(documentos)],['Fecha desde',fecha_desde||'Sin límite'],['Fecha hasta',fecha_hasta||'Sin límite'],['Búsqueda',buscar||'Sin filtro'],
+    ['Documento',DOCUMENTOS_REPORTE.find(([tipo])=>tipo===tipo_documento)?.[1]||'Todos'],['Estado del documento',tipo_documento?estado_documento:'Sin filtro']]:[])
   ]);
   resumen.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};});
   res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
