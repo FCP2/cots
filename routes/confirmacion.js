@@ -287,6 +287,8 @@ router.put('/foto',autenticar,express.raw({type:['image/jpeg','image/png','image
    if(!rows.length){await c.query('ROLLBACK');await fs.unlink(path.join(dir,filename));return res.status(409).json({error:'Guarda primero la ficha para subir la foto.'});}
    previous=rows[0].foto_archivo;
    await c.query('UPDATE fichas_curriculares SET foto_archivo=$1,actualizado_en=now() WHERE inscripcion_id=$2',[filename,req.inscripcionId]);
+   await c.query(`INSERT INTO auditoria(usuario_id,accion,entidad,entidad_id,detalle)
+    VALUES(NULL,$1,'inscripciones',$2,'{}'::jsonb)`,[previous?'REEMPLAZAR_FOTO_PERSONA':'CARGAR_FOTO_PERSONA',req.inscripcionId]);
    await c.query('COMMIT');
   }catch(e){await c.query('ROLLBACK').catch(()=>{});await fs.unlink(path.join(dir,filename)).catch(()=>{});throw e;}
   if(previous&&/^[0-9a-f-]{36}\.(?:jpg|png|webp)$/.test(previous))await fs.unlink(path.join(dir,previous)).catch(()=>{});
@@ -330,6 +332,9 @@ router.put('/documentos/:tipo',autenticar,express.raw({type:'application/pdf',li
   await c.query(`INSERT INTO documentos_inscripcion(inscripcion_id,tipo,archivo,bytes) VALUES($1,$2,$3,$4)
    ON CONFLICT(inscripcion_id,tipo) DO UPDATE SET archivo=EXCLUDED.archivo,bytes=EXCLUDED.bytes,actualizado_en=now()`,
    [req.inscripcionId,tipo,archivo,data.length]);
+  await c.query(`INSERT INTO auditoria(usuario_id,accion,entidad,entidad_id,detalle)
+   VALUES(NULL,$1,'inscripciones',$2,jsonb_build_object('tipo',$3::text))`,
+   [anterior?'REEMPLAZAR_DOCUMENTO_PERSONA':'CARGAR_DOCUMENTO_PERSONA',req.inscripcionId,tipo]);
   await c.query('COMMIT');
   if(anterior&&anterior!==archivo)await borrarAnterior(pool,dir,anterior);
   res.set('Cache-Control','private, no-store').json({ok:true,tipo});

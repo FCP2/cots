@@ -541,6 +541,142 @@ router.get('/reportes/layout-cot-refuerzo.xlsx',async(req,res,next)=>{
   res.send(Buffer.from(await book.xlsx.writeBuffer()));
  }catch(e){if(e.code==='BANK_DECRYPT')return res.status(503).json({error:e.message});next(e);}
 });
+const rangoModificaciones=z.object({desde:z.string().datetime({offset:true}),hasta:z.string().datetime({offset:true})});
+const rangoModificacionesValido=valor=>valor.success&&new Date(valor.data.desde)<new Date(valor.data.hasta);
+const eventosModificacionesSQL=`WITH eventos AS (
+    SELECT a.entidad_id AS inscripcion_id,a.creado_en AS fecha,a.accion,a.detalle->>'tipo' AS tipo,
+     a.usuario_id,a.id AS movimiento_id
+    FROM auditoria a
+    WHERE a.entidad='inscripciones' AND a.accion IN
+     ('INSCRIPCION_COMPLETADA','AGREGAR_DOCUMENTO','REEMPLAZAR_DOCUMENTO','REVOCAR_DOCUMENTO',
+      'CARGAR_DOCUMENTO_PERSONA','REEMPLAZAR_DOCUMENTO_PERSONA','CARGAR_FOTO_PERSONA','REEMPLAZAR_FOTO_PERSONA')
+     AND a.creado_en >= $1::timestamptz AND a.creado_en < $2::timestamptz
+    UNION ALL
+    SELECT d.inscripcion_id,d.actualizado_en,'PDF_HISTORICO',d.tipo,NULL::bigint,0::bigint
+    FROM documentos_inscripcion d
+    WHERE d.actualizado_en >= $1::timestamptz AND d.actualizado_en < $2::timestamptz
+     AND NOT EXISTS (
+      SELECT 1 FROM auditoria a WHERE a.entidad='inscripciones' AND a.entidad_id=d.inscripcion_id
+       AND a.detalle->>'tipo'=d.tipo
+       AND a.accion IN ('AGREGAR_DOCUMENTO','REEMPLAZAR_DOCUMENTO','CARGAR_DOCUMENTO_PERSONA','REEMPLAZAR_DOCUMENTO_PERSONA')
+       AND a.creado_en BETWEEN d.actualizado_en-interval '1 minute' AND d.actualizado_en+interval '1 minute'
+     )
+   )`;
+const etiquetasModificacion={
+ INSCRIPCION_COMPLETADA:'Formulario guardado de nuevo (sin detalle de campos)',
+ AGREGAR_DOCUMENTO:'PDF cargado por administración',REEMPLAZAR_DOCUMENTO:'PDF reemplazado por administración',
+ REVOCAR_DOCUMENTO:'PDF revocado por administración',
+ CARGAR_DOCUMENTO_PERSONA:'PDF cargado desde el formulario',
+ REEMPLAZAR_DOCUMENTO_PERSONA:'PDF reemplazado desde el formulario',
+ CARGAR_FOTO_PERSONA:'Fotografía cargada desde el formulario',
+ REEMPLAZAR_FOTO_PERSONA:'Fotografía reemplazada desde el formulario',
+ PDF_HISTORICO:'PDF actualizado; origen anterior sin auditoría'
+};
+const nombresDocumentoModificacion=Object.fromEntries(DOCUMENTOS_REPORTE);
+router.get('/reportes/modificaciones',async(req,res,next)=>{
+ const parsed=rangoModificaciones.extend({pagina:z.coerce.number().int().min(1).max(100000).default(1)}).strict().safeParse(req.query);
+ if(!rangoModificacionesValido(parsed))return res.status(400).json({error:'Selecciona un rango válido de fecha y hora.'});
+ try{
+  const {rows}=await pool.query(`${eventosModificacionesSQL}, agrupados AS (
+   SELECT inscripcion_id,max(fecha) AS ultima_en,count(*)::int AS movimientos,
+    array_agg(DISTINCT (accion||':'||coalesce(tipo,''))) AS tipos
+   FROM eventos GROUP BY inscripcion_id
+  ), ultimos AS (
+   SELECT DISTINCT ON (inscripcion_id) inscripcion_id,accion,tipo,usuario_id
+   FROM eventos ORDER BY inscripcion_id,fecha DESC,movimiento_id DESC
+  )
+  SELECT s.id,concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno) AS nombre_completo,
+   i.invitador_nombre,s.distrito_numero,s.seccion_electoral,s.revisado,
+   g.ultima_en,g.movimientos,g.tipos,u.accion AS ultima_accion,u.tipo AS ultimo_tipo,
+   CASE WHEN u.usuario_id IS NOT NULL THEN concat_ws(' ',admin.nombre,admin.apellido_paterno,admin.apellido_materno)
+    ELSE NULL END AS ultimo_admin_nombre,
+   COALESCE(docs.cantidad,0)::int AS pdf_actuales,count(*) OVER()::int AS total
+  FROM agrupados g JOIN inscripciones s ON s.id=g.inscripcion_id AND s.eliminado_en IS NULL
+  JOIN invitaciones i ON i.id=s.invitacion_id
+  JOIN ultimos u ON u.inscripcion_id=s.id
+  LEFT JOIN usuarios admin ON admin.id=u.usuario_id
+  LEFT JOIN LATERAL (SELECT count(*)::int AS cantidad FROM documentos_inscripcion d WHERE d.inscripcion_id=s.id) docs ON true
+  ORDER BY g.ultima_en DESC,s.id DESC LIMIT 20 OFFSET $3`,
+  [parsed.data.desde,parsed.data.hasta,(parsed.data.pagina-1)*20]);
+  res.set('Cache-Control','private, no-store').json({
+   pagina:parsed.data.pagina,porPagina:20,total:rows[0]?.total||0,
+   registros:rows.map(({total,tipos,ultima_accion,ultimo_tipo,...r})=>({
+    ...r,ultimo_cambio:etiquetasModificacion[ultima_accion],
+    ultimo_documento:nombresDocumentoModificacion[ultimo_tipo]||null,
+    cambios:[...new Set(tipos.map(t=>{
+     const [accion,tipo]=t.split(':');
+     return `${etiquetasModificacion[accion]}${tipo?` · ${nombresDocumentoModificacion[tipo]||tipo}`:''}`;
+    }))]
+   }))
+  });
+ }catch(e){next(e);}
+});
+router.get('/reportes/modificaciones.xlsx',async(req,res,next)=>{
+ const parsed=rangoModificaciones.strict().safeParse(req.query);
+ if(!rangoModificacionesValido(parsed))return res.status(400).json({error:'Selecciona un rango válido de fecha y hora.'});
+ try{
+  const {rows}=await pool.query(`${eventosModificacionesSQL}
+   SELECT e.inscripcion_id,e.fecha,e.accion,e.tipo,e.usuario_id,e.movimiento_id,
+    concat_ws(' ',s.nombre,s.apellido_paterno,s.apellido_materno) AS nombre_completo,
+    s.creado_en AS registro_creado_en,s.distrito_numero,s.seccion_electoral,s.revisado,
+    i.invitador_nombre,coalesce(docs.cantidad,0)::int AS pdf_actuales,
+    concat_ws(' ',u.nombre,u.apellido_paterno,u.apellido_materno) AS admin_nombre
+   FROM eventos e JOIN inscripciones s ON s.id=e.inscripcion_id AND s.eliminado_en IS NULL
+   JOIN invitaciones i ON i.id=s.invitacion_id
+   LEFT JOIN usuarios u ON u.id=e.usuario_id
+   LEFT JOIN LATERAL (SELECT count(*)::int AS cantidad FROM documentos_inscripcion d WHERE d.inscripcion_id=s.id) docs ON true
+   ORDER BY e.fecha DESC,e.movimiento_id DESC,e.inscripcion_id DESC`,
+   [parsed.data.desde,parsed.data.hasta]);
+  const agrupados=new Map();
+  for(const e of rows){
+   let grupo=agrupados.get(e.inscripcion_id);
+   if(!grupo){grupo={registro:e,cambios:0,tipos:new Set(),ultimo:e.fecha};agrupados.set(e.inscripcion_id,grupo);}
+   grupo.cambios++;
+   grupo.tipos.add(etiquetasModificacion[e.accion]);
+  }
+  const book=new ExcelJS.Workbook();book.creator='PROPUESTA COTS';
+  const resumen=book.addWorksheet('Registros modificados',{views:[{state:'frozen',ySplit:1,xSplit:2}]});
+  resumen.columns=[
+   {header:'ID del registro',width:17},{header:'Nombre completo',width:38},{header:'Responsable',width:35},
+   {header:'Distrito federal',width:18},{header:'Sección electoral',width:20},
+   {header:'Fecha de registro',width:22},{header:'Última modificación en el rango',width:29},
+   {header:'Movimientos en el rango',width:22},{header:'Tipos de cambio',width:65},
+   {header:'PDF actuales',width:16},{header:'Revisión actual',width:20}
+  ];
+  for(const {registro:r,cambios,tipos,ultimo} of agrupados.values()){
+   const row=resumen.addRow([r.inscripcion_id,r.nombre_completo,r.invitador_nombre,r.distrito_numero,
+    r.seccion_electoral,new Date(r.registro_creado_en),new Date(ultimo),cambios,
+    [...tipos].join('; '),r.pdf_actuales,r.revisado?'Revisado':'Pendiente']);
+   row.getCell(5).numFmt='@';for(const col of [6,7])row.getCell(col).numFmt='dd/mm/yyyy hh:mm';
+   row.getCell(9).alignment={wrapText:true,vertical:'top'};
+  }
+  const movimientos=book.addWorksheet('Movimientos',{views:[{state:'frozen',ySplit:1,xSplit:2}]});
+  movimientos.columns=[
+   {header:'ID del registro',width:17},{header:'Nombre completo',width:38},
+   {header:'Fecha y hora',width:24},{header:'Cambio',width:49},{header:'Documento',width:35},
+   {header:'Origen / actor',width:46},{header:'Responsable',width:35}
+  ];
+  for(const e of rows){
+   const actor=e.usuario_id?e.admin_nombre||`Administrador #${e.usuario_id}`:
+    e.accion==='PDF_HISTORICO'?'Origen no registrado':
+    ['AGREGAR_DOCUMENTO','REEMPLAZAR_DOCUMENTO','REVOCAR_DOCUMENTO'].includes(e.accion)?'Administración':
+    'Formulario público; identidad no verificada';
+   const row=movimientos.addRow([e.inscripcion_id,e.nombre_completo,new Date(e.fecha),
+    etiquetasModificacion[e.accion],nombresDocumentoModificacion[e.tipo]||'',actor,e.invitador_nombre]);
+   row.getCell(3).numFmt='dd/mm/yyyy hh:mm';
+  }
+  for(const sheet of [resumen,movimientos]){
+   sheet.getRow(1).height=32;
+   sheet.getRow(1).eachCell(cell=>{cell.font={bold:true,color:{argb:'FFFFFFFF'}};
+    cell.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FF691C32'}};
+    cell.alignment={vertical:'middle',wrapText:true};});
+   sheet.autoFilter={from:'A1',to:`${sheet===resumen?'K':'G'}1`};
+  }
+  res.set({'Content-Type':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+   'Content-Disposition':'attachment; filename="reporte-modificaciones.xlsx"','Cache-Control':'private, no-store'});
+  res.send(Buffer.from(await book.xlsx.writeBuffer()));
+ }catch(e){next(e);}
+});
 router.get('/reportes/documentacion.xlsx',async(req,res,next)=>{
  try{
   const query=req.query||{},tabla=query.vista==='tabla';

@@ -376,7 +376,10 @@ function mostrarPanel(id){
   if(active)b.setAttribute('aria-current','page');else b.removeAttribute('aria-current');
  });
  ajustarPaneles();
- if(id==='panelMetricas')api('/api/admin/resumen').then(renderRevision).catch(err=>aviso(err.message,true));
+ if(id==='panelMetricas'){
+  api('/api/admin/resumen').then(renderRevision).catch(err=>aviso(err.message,true));
+  cargarModificaciones(1,true).catch(err=>aviso(err.message,true));
+ }
  if(id==='panelFichas')cargarUltimoCorte(!ultimoCorteCargado).catch(err=>{$('fichasUltimoCorte').textContent=`No se pudo consultar el último corte: ${err.message}`;});
 }
 document.querySelectorAll('.panel-tab').forEach(b=>b.addEventListener('click',()=>mostrarPanel(b.dataset.panel)));
@@ -544,6 +547,74 @@ async function descargarExcel(button,responsable){
 }
 $('exportarGeneral').addEventListener('click',()=>descargarExcel($('exportarGeneral')));
 $('exportarResponsable').addEventListener('click',()=>descargarExcel($('exportarResponsable'),$('responsableReporte').value));
+const fechaHoraLocal=fecha=>`${fecha.getFullYear()}-${String(fecha.getMonth()+1).padStart(2,'0')}-${String(fecha.getDate()).padStart(2,'0')}T${String(fecha.getHours()).padStart(2,'0')}:${String(fecha.getMinutes()).padStart(2,'0')}`;
+const ahoraModificaciones=new Date();
+$('modificacionesHasta').value=fechaHoraLocal(new Date(ahoraModificaciones.getTime()+60000));
+$('modificacionesDesde').value=fechaHoraLocal(new Date(ahoraModificaciones.getTime()-7*86400000));
+let rangoModificacionesConsultado=null,paginaModificaciones=1,totalPaginasModificaciones=1;
+let hastaModificacionesFijo=false;
+function rangoModificacionesActual(){
+ const form=$('modificacionesForm');
+ if(!hastaModificacionesFijo)$('modificacionesHasta').value=fechaHoraLocal(new Date(Date.now()+60000));
+ if(!form.reportValidity())return null;
+ const desde=new Date($('modificacionesDesde').value),hasta=new Date($('modificacionesHasta').value);
+ if(!Number.isFinite(desde.getTime())||!Number.isFinite(hasta.getTime())||desde>=hasta){
+  $('modificacionesHasta').setCustomValidity('La fecha y hora final debe ser posterior a la inicial.');
+  form.reportValidity();return null;
+ }
+ return {desde:desde.toISOString(),hasta:hasta.toISOString()};
+}
+async function cargarModificaciones(pagina=1,nuevoRango=false){
+ const button=$('consultarModificaciones');if(button.disabled)return;
+ const rango=nuevoRango?rangoModificacionesActual():rangoModificacionesConsultado;
+ if(!rango)return;
+ if(nuevoRango)rangoModificacionesConsultado=rango;
+ botonCargando(button,true,'Consultando...');
+ $('modificacionesAnterior').disabled=true;$('modificacionesSiguiente').disabled=true;
+ $('estadoModificaciones').textContent='Consultando modificaciones…';
+ try{
+  const query=new URLSearchParams({...rango,pagina:String(pagina)});
+  const data=await api('/api/admin/reportes/modificaciones?'+query);
+  const body=$('tablaModificaciones');body.replaceChildren();
+  for(const r of data.registros){
+   const tr=document.createElement('tr');
+   celda(tr,r.id);celda(tr,r.nombre_completo);celda(tr,r.invitador_nombre);
+   celda(tr,new Date(r.ultima_en).toLocaleString('es-MX',{timeZone:'America/Mexico_City',dateStyle:'short',timeStyle:'short'}));
+   const cambio=celda(tr,`${r.ultimo_cambio}${r.ultimo_documento?` · ${r.ultimo_documento}`:''}`);
+   if(r.ultimo_admin_nombre){const actor=document.createElement('small');actor.className='block text-slate-600 mt-1';actor.textContent=`Por ${r.ultimo_admin_nombre}`;cambio.append(actor);}
+   celda(tr,r.cambios.join('; '));celda(tr,r.pdf_actuales);celda(tr,r.revisado?'Revisado':'Pendiente');
+   body.append(tr);
+  }
+  if(!data.registros.length){const tr=document.createElement('tr'),td=document.createElement('td');td.colSpan=8;td.textContent='No hay registros modificados en este rango.';tr.append(td);body.append(tr);}
+  paginaModificaciones=data.pagina;totalPaginasModificaciones=Math.max(1,Math.ceil(data.total/20));
+  $('estadoModificaciones').textContent=`${data.total.toLocaleString('es-MX')} registros · página ${paginaModificaciones} de ${totalPaginasModificaciones}`;
+  $('modificacionesAnterior').disabled=paginaModificaciones<=1;
+  $('modificacionesSiguiente').disabled=paginaModificaciones>=totalPaginasModificaciones;
+ }catch(err){$('estadoModificaciones').textContent='No se pudo consultar la tabla.';throw err;}
+ finally{botonCargando(button,false);}
+}
+$('modificacionesForm').addEventListener('submit',e=>{e.preventDefault();cargarModificaciones(1,true).catch(err=>aviso(err.message,true));});
+$('modificacionesAnterior').addEventListener('click',()=>cargarModificaciones(paginaModificaciones-1).catch(err=>aviso(err.message,true)));
+$('modificacionesSiguiente').addEventListener('click',()=>cargarModificaciones(paginaModificaciones+1).catch(err=>aviso(err.message,true)));
+$('exportarModificaciones').addEventListener('click',async()=>{
+ const button=$('exportarModificaciones');if(button.disabled)return;
+ const rango=rangoModificacionesActual();if(!rango)return;
+ botonCargando(button,true,'Preparando Excel...');
+ try{
+  const query=new URLSearchParams(rango);
+  const response=await fetch('/api/admin/reportes/modificaciones.xlsx?'+query,{credentials:'same-origin',cache:'no-store'});
+  if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(data.error||'No se pudo generar el reporte de modificaciones.');}
+  const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');
+  link.href=url;link.download='reporte-modificaciones.xlsx';document.body.append(link);link.click();link.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }catch(err){aviso(err.message,true);}finally{botonCargando(button,false);}
+});
+for(const id of ['modificacionesDesde','modificacionesHasta'])$(id).addEventListener('input',()=>{
+ if(id==='modificacionesHasta')hastaModificacionesFijo=true;
+ $('modificacionesHasta').setCustomValidity('');rangoModificacionesConsultado=null;
+ $('tablaModificaciones').replaceChildren();$('modificacionesAnterior').disabled=true;$('modificacionesSiguiente').disabled=true;
+ $('estadoModificaciones').textContent='Consulta el nuevo rango para ver sus cambios.';
+});
 async function descargarReporteDocumentacion(button,params=null,nombreArchivo='reporte-documentacion.xlsx'){
  if(button.disabled)return;
  botonCargando(button,true,'Preparando Excel...');

@@ -27,6 +27,12 @@
   .inscripciones-exportar-pdf.btn-loading::before { display:none; }
   .inscripciones-scroll.is-scrollable { overscroll-behavior: contain; }
   .inscripciones-scroll thead th { @apply sticky top-0 bg-guinda p-3 text-left; }
+  .modificaciones-scroll { max-inline-size:100%; }
+  .modificaciones-scroll table { min-inline-size:1050px; border-collapse:separate; border-spacing:0; }
+  .modificaciones-scroll thead th { z-index:2; }
+  .modificaciones-scroll tbody td { padding:.75rem; border-bottom:1px solid #e9e5df; vertical-align:top; }
+  .modificaciones-scroll tbody tr:nth-child(even) { background:#faf8f5; }
+  .modificaciones-scroll tbody td:nth-child(6) { min-inline-size:15rem; }
   #contenedorInscritos { max-inline-size: 100%; }
   #contenedorInscritos table { min-inline-size: 980px; border-collapse: separate; border-spacing: 0; }
   #contenedorInscritos thead th { z-index: 2; }
